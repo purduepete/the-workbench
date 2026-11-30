@@ -53,7 +53,7 @@ async function add(page: Page, title: string) {
     await page.getByRole('button', { name: 'New task', exact: true }).first().click();
     const dialog = page.getByRole('dialog', { name: 'New task', exact: true });
     await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
-    await dialog.getByRole('button', { name: 'Save task' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
 }
@@ -117,7 +117,7 @@ test('creates a task from an idea title without changing the idea', async ({ pag
     const taskTitle = `${title} follow-up`;
     await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(taskTitle);
     await chooseChip(dialog, 'Section', 'Work');
-    await dialog.getByRole('button', { name: 'Save task' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(
         page.getByRole('group', { name: 'Task section' }).getByRole('button', { name: 'Work' })
     ).toHaveAttribute('aria-pressed', 'true');
@@ -153,7 +153,7 @@ test('creates an offline task from a maximum-length idea title', async ({ page, 
     const dialog = page.getByRole('dialog', { name: 'New task', exact: true });
     await expect(dialog.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
     await expect(dialog.getByRole('textbox', { name: 'Details' })).toHaveValue('Idea details remain on the idea.');
-    await dialog.getByRole('button', { name: 'Save task' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -267,7 +267,7 @@ for (const theme of ['midnight', 'light']) {
         expect((await dialog.boundingBox())?.height).toBeCloseTo(828, 0);
         await dialog.getByRole('textbox', { name: 'Details' }).fill('Moved to my work list');
         await chooseChip(dialog, 'Section', 'Work');
-        await dialog.getByRole('button', { name: 'Save task' }).click();
+        await dialog.getByRole('button', { name: 'Save' }).click();
         const sections = page.getByRole('group', { name: 'Task section' });
         await expect(sections.getByRole('button', { name: 'Work' })).toHaveAttribute('aria-pressed', 'true');
         await expect(page.getByText('Moved to my work list')).toBeVisible();
@@ -352,7 +352,7 @@ test('current week defaults, day add buttons and the Date chip pick a day', asyn
         editor.getByRole('button', { name: `Date: ${formatEntryDate(dayOffset(1))}`, exact: true })
     ).toBeVisible();
     await editor.getByRole('textbox', { name: 'Title', exact: true }).fill('Tomorrow');
-    await editor.getByRole('button', { name: 'Save task' }).click();
+    await editor.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('heading', { name: 'Tomorrow', exact: true })).toBeVisible();
 
     // A saved task shows its date without letting it change.
@@ -363,7 +363,7 @@ test('current week defaults, day add buttons and the Date chip pick a day', asyn
     await closeDialog(edit);
 });
 
-test('calendar Today selects the current day without closing the editor', async ({ page }) => {
+test('calendar Today selects the current day and closes only the calendar', async ({ page }) => {
     await page.goto('/tasks');
     await page.getByRole('button', { name: 'New task', exact: true }).first().click();
     const editor = page.getByRole('dialog', { name: 'New task', exact: true });
@@ -377,12 +377,6 @@ test('calendar Today selects the current day without closing the editor', async 
         'true'
     );
     await calendar.getByRole('button', { name: 'Today', exact: true }).click();
-    await expect(calendar).toBeVisible();
-    await expect(calendar.getByRole('button', { name: currentDay, exact: true })).toHaveAttribute(
-        'aria-pressed',
-        'true'
-    );
-    await closeDialog(calendar);
     await expect(calendar).toHaveCount(0);
     await expect(editor).toBeVisible();
     await expect(chip(editor, 'Date')).toHaveAccessibleName(`Date: ${currentDay}`);

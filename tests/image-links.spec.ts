@@ -52,9 +52,9 @@ test('unconfigured OneDrive explains setup without manual sharing controls', asy
 for (const theme of ['midnight', 'light']) {
     for (const editor of [
         { path: '/ideas', open: 'New idea', save: 'Save idea', title: true },
-        { path: '/notes', open: 'New note', save: 'Save note', title: false },
-        { path: '/notes', open: 'Global note', save: 'Save note', title: true },
-        { path: '/tasks', open: 'New task', save: 'Save task', title: true },
+        { path: '/notes', open: 'New note', save: 'Save', title: false },
+        { path: '/notes', open: 'Global note', save: 'Save', title: true },
+        { path: '/tasks', open: 'New task', save: 'Save', title: true },
     ]) {
         test(`selecting an image inserts directly in ${editor.open} in ${theme}`, async ({ page }) => {
             await page.addInitScript((theme) => localStorage.setItem('the-workbench.theme-preference', theme), theme);

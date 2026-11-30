@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatEntryDate, localDateKey } from './journal';
-import { DialogCloseButton } from './DialogClose';
 
 function monthDays(month: Date): string[] {
     const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
@@ -23,47 +24,78 @@ function shiftDay(day: string, amount: number): string {
     return localDateKey(result);
 }
 
-export function CalendarDialog({
-    entries,
+// Fixed and hidden until placed, so the first render cannot reflow a surrounding dialog.
+const UNPLACED: CSSProperties = { position: 'fixed', top: 0, left: 0, visibility: 'hidden' };
+
+/** A compact month picker anchored under (or, without room, above) the element that opened it. */
+function CalendarPopover({
+    anchorRef,
     today,
-    selected: initialSelected = today,
+    selected: initialSelected,
+    label,
     onSelect,
     onClose,
-    label = 'Daily notes',
-    title = 'Choose a day',
 }: {
-    entries: string[];
+    anchorRef: RefObject<HTMLElement | null>;
     today: string;
-    /** The day shown as chosen when the calendar opens; defaults to today. */
-    selected?: string;
+    selected: string;
+    label: string;
     onSelect: (date: string) => void;
-    onClose: () => void;
-    label?: string;
-    title?: string;
+    /** Closes the popover; `refocus` returns focus to the anchor. */
+    onClose: (refocus: boolean) => void;
 }) {
-    const dialogRef = useRef<HTMLDialogElement>(null);
-    const returnFocusRef = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const panelRef = useRef<HTMLDivElement>(null);
     const dayRefs = useRef(new Map<string, HTMLButtonElement>());
     const initial = initialSelected.split('-').map(Number);
     const [month, setMonth] = useState(() => new Date(initial[0], initial[1] - 1, 1, 12));
     const [selected, setSelected] = useState(initialSelected);
     const [focusDate, setFocusDate] = useState(initialSelected);
+    const [position, setPosition] = useState<CSSProperties>(UNPLACED);
     const days = useMemo(() => monthDays(month), [month]);
-    const entryDays = useMemo(() => new Set(entries), [entries]);
+
+    const place = useCallback(() => {
+        const rect = anchorRef.current?.getBoundingClientRect();
+        const panel = panelRef.current;
+        if (!rect || !panel) return;
+        const { offsetWidth: width, offsetHeight: height } = panel;
+        const below = window.innerHeight - rect.bottom - 8;
+        const above = rect.top - 8;
+        const openUp = below < height + 4 && above > below;
+        const top = openUp ? rect.top - 4 - height : rect.bottom + 4;
+        setPosition({
+            position: 'fixed',
+            top: Math.max(8, Math.min(top, window.innerHeight - height - 8)),
+            left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        });
+    }, [anchorRef]);
 
     useLayoutEffect(() => {
-        const dialog = dialogRef.current;
-        const returnFocus = returnFocusRef.current;
-        if (dialog && !dialog.open) dialog.showModal();
-        return () => {
-            if (dialog?.open) dialog.close();
-            if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+        place();
+    }, [place, days]);
+
+    // A hidden element cannot take focus, so focus waits until the popover is placed.
+    const placed = position !== UNPLACED;
+    useLayoutEffect(() => {
+        if (placed) dayRefs.current.get(focusDate)?.focus({ preventScroll: true });
+    }, [days, focusDate, placed]);
+
+    useEffect(() => {
+        const onPointerDown = (event: PointerEvent) => {
+            const target = event.target as Node;
+            if (!panelRef.current?.contains(target) && !anchorRef.current?.contains(target)) onClose(true);
         };
-    }, []);
-
-    useLayoutEffect(() => {
-        dayRefs.current.get(focusDate)?.focus({ preventScroll: true });
-    }, [days, focusDate]);
+        const onScroll = (event: Event) => {
+            if (!panelRef.current?.contains(event.target as Node)) place();
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('scroll', onScroll, true);
+        window.addEventListener('resize', place);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('scroll', onScroll, true);
+            window.removeEventListener('resize', place);
+        };
+    }, [anchorRef, onClose, place]);
 
     const moveMonth = (amount: number) => {
         setMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1, 12));
@@ -79,28 +111,27 @@ export function CalendarDialog({
     };
 
     return (
-        <dialog
-            ref={dialogRef}
-            className="dialog-backdrop calendar-dialog"
-            aria-labelledby="calendar-title"
-            tabIndex={-1}
-            onCancel={(event) => {
-                event.preventDefault();
-                onClose();
-            }}
-            onClick={(event) => {
-                if (event.target === dialogRef.current) onClose();
+        <div
+            ref={panelRef}
+            className="calendar-popover"
+            role="dialog"
+            aria-label="Choose a date"
+            style={position}
+            onBlur={(event) => {
+                const next = event.relatedTarget as Node | null;
+                if (next && !panelRef.current?.contains(next) && !anchorRef.current?.contains(next)) onClose(false);
             }}
             onKeyDown={(event) => {
                 if (event.key === 'Escape') {
+                    // Close only the calendar, not a surrounding modal dialog.
                     event.preventDefault();
                     event.stopPropagation();
-                    onClose();
+                    onClose(true);
                     return;
                 }
                 const step = arrowSteps[event.key];
                 if (!step) return;
-                // Arrows always move between days, even when focus is on the month buttons or the dialog itself.
+                // Arrows always move between days, even when focus is on the month buttons.
                 event.preventDefault();
                 const from =
                     event.target instanceof HTMLElement
@@ -110,84 +141,59 @@ export function CalendarDialog({
                 goToDay(start ? shiftDay(start, step) : `${monthKey}-01`);
             }}
         >
-            <div className="idea-form">
-                <div className="dialog-corner-actions">
-                    <DialogCloseButton onClose={onClose} />
-                </div>
-                <div className="dialog-heading">
-                    <div>
-                        <p className="eyebrow">{label}</p>
-                        <h2 id="calendar-title">{title}</h2>
-                    </div>
-                </div>
-                <div className="calendar-month">
-                    <button
-                        type="button"
-                        className="icon-button"
-                        aria-label="Previous month"
-                        onClick={() => moveMonth(-1)}
-                    >
-                        <ChevronLeft size={17} aria-hidden="true" />
-                    </button>
-                    <strong aria-live="polite">
-                        {String(month.getMonth() + 1).padStart(2, '0')}/{month.getFullYear()}
-                    </strong>
-                    <button type="button" className="icon-button" aria-label="Next month" onClick={() => moveMonth(1)}>
-                        <ChevronRight size={17} aria-hidden="true" />
-                    </button>
-                </div>
-                <div className="calendar-weekdays" aria-hidden="true">
-                    {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => (
-                        <span key={`${day}-${index}`}>{day}</span>
-                    ))}
-                </div>
-                <div className="calendar-grid" aria-label="Calendar days">
-                    {days.map((day) => {
-                        const inMonth = day.slice(0, 7) === monthKey;
-                        return (
-                            <button
-                                key={day}
-                                ref={(element) => {
-                                    if (element) dayRefs.current.set(day, element);
-                                    else dayRefs.current.delete(day);
-                                }}
-                                type="button"
-                                className="calendar-day"
-                                data-day={day}
-                                data-outside-month={!inMonth}
-                                data-has-entry={entryDays.has(day)}
-                                data-today={day === today}
-                                aria-label={formatEntryDate(day)}
-                                aria-pressed={selected === day}
-                                onClick={() => onSelect(day)}
-                            >
-                                {Number(day.slice(-2))}
-                                {entryDays.has(day) && <span className="calendar-entry-dot" aria-hidden="true" />}
-                            </button>
-                        );
-                    })}
-                </div>
-                <div className="dialog-footer calendar-footer">
-                    <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={() => {
-                            const [year, monthNumber] = today.split('-').map(Number);
-                            setMonth(new Date(year, monthNumber - 1, 1, 12));
-                            setSelected(today);
-                            setFocusDate(today);
-                        }}
-                    >
-                        <CalendarDays size={15} aria-hidden="true" />
-                        Today
-                    </button>
-                </div>
+            <div className="calendar-month">
+                <button
+                    type="button"
+                    className="wb-icon-button"
+                    aria-label="Previous month"
+                    onClick={() => moveMonth(-1)}
+                >
+                    <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <strong aria-live="polite">
+                    {month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                </strong>
+                <button type="button" className="wb-icon-button" aria-label="Next month" onClick={() => moveMonth(1)}>
+                    <ChevronRight size={16} aria-hidden="true" />
+                </button>
             </div>
-        </dialog>
+            <div className="calendar-weekdays" aria-hidden="true">
+                {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => (
+                    <span key={`${day}-${index}`}>{day}</span>
+                ))}
+            </div>
+            <div className="calendar-grid" role="group" aria-label={label}>
+                {days.map((day) => (
+                    <button
+                        key={day}
+                        ref={(element) => {
+                            if (element) dayRefs.current.set(day, element);
+                            else dayRefs.current.delete(day);
+                        }}
+                        type="button"
+                        className="calendar-day"
+                        data-day={day}
+                        data-outside-month={day.slice(0, 7) !== monthKey}
+                        data-today={day === today}
+                        aria-label={formatEntryDate(day)}
+                        aria-pressed={selected === day}
+                        tabIndex={day === focusDate ? 0 : -1}
+                        onClick={() => onSelect(day)}
+                    >
+                        {Number(day.slice(-2))}
+                    </button>
+                ))}
+            </div>
+            <div className="calendar-footer">
+                <button type="button" className="wb-text-button" onClick={() => onSelect(today)}>
+                    Today
+                </button>
+            </div>
+        </div>
     );
 }
 
-/** A date chip showing mm/dd/yyyy; clicking it opens the themed calendar to pick another day. */
+/** A date chip showing mm/dd/yyyy; clicking it opens a compact calendar to pick another day. */
 export function DateField({
     label,
     value,
@@ -199,6 +205,12 @@ export function DateField({
     onChange?: (date: string) => void;
 }) {
     const [open, setOpen] = useState(false);
+    const [portalTarget, setPortalTarget] = useState<Element | null>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const close = useCallback((refocus: boolean) => {
+        setOpen(false);
+        if (refocus) triggerRef.current?.focus({ preventScroll: true });
+    }, []);
     if (!onChange) {
         return (
             <span className="select-trigger chip-select chip-static">
@@ -211,29 +223,41 @@ export function DateField({
     return (
         <>
             <button
+                ref={triggerRef}
                 type="button"
                 className="select-trigger chip-select"
                 aria-label={`${label}: ${formatEntryDate(value)}`}
                 aria-haspopup="dialog"
-                onClick={() => setOpen(true)}
+                aria-expanded={open}
+                onClick={() => {
+                    if (open) {
+                        close(true);
+                        return;
+                    }
+                    // A modal dialog sits in the top layer, so the popover must render inside it to stay visible.
+                    setPortalTarget(triggerRef.current?.closest('dialog') ?? document.body);
+                    setOpen(true);
+                }}
             >
                 <CalendarDays size={14} aria-hidden="true" />
                 <span className="select-label">{formatEntryDate(value)}</span>
             </button>
-            {open && (
-                <CalendarDialog
-                    entries={[]}
-                    today={localDateKey(new Date())}
-                    selected={value}
-                    label={label}
-                    title="Choose a date"
-                    onClose={() => setOpen(false)}
-                    onSelect={(date) => {
-                        onChange(date);
-                        setOpen(false);
-                    }}
-                />
-            )}
+            {open &&
+                portalTarget &&
+                createPortal(
+                    <CalendarPopover
+                        anchorRef={triggerRef}
+                        today={localDateKey(new Date())}
+                        selected={value}
+                        label={label}
+                        onClose={close}
+                        onSelect={(date) => {
+                            onChange(date);
+                            close(true);
+                        }}
+                    />,
+                    portalTarget
+                )}
         </>
     );
 }

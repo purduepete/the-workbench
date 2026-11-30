@@ -23,7 +23,7 @@ test('search highlights matching text in ideas, notes and tasks and clears with 
     await openEditor(page, 'Global note');
     dialog = page.getByRole('dialog');
     await dialog.getByLabel('Title', { exact: true }).fill(`Note about ${word}`);
-    await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await page
         .getByRole('group', { name: 'Filter notes', exact: true })
         .getByRole('button', { name: 'Global', exact: true })
@@ -35,7 +35,7 @@ test('search highlights matching text in ideas, notes and tasks and clears with 
     await page.getByRole('button', { name: 'New task', exact: true }).first().click();
     dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(`Task ${word}`);
-    await dialog.getByRole('button', { name: 'Save task', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Search tasks' }).fill(word);
     await expect.poll(() => highlighted(page)).toEqual([word]);
 });

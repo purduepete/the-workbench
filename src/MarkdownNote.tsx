@@ -22,7 +22,8 @@ import { ImageLinkEditor } from './ImageLinks';
 import { OneDriveThumbnail } from './OneDriveThumbnail';
 import { oneDriveImageUrl } from './oneDriveLinks';
 import { setMarkdownTask } from './markdownTasks';
-import { indentMarkdown, markdownIndentDepth } from './markdownIndent';
+import { continueMarkdownList, indentMarkdown, markdownIndentDepth } from './markdownIndent';
+import { cleanPastedList, linkFromPaste } from './markdownPaste';
 
 interface NoteSection {
     type: 'noteSection';
@@ -224,7 +225,10 @@ function MarkdownListItem({
                         const container = event.currentTarget.closest('.markdown-body');
                         if (!container) throw new Error('Checklist is outside its Markdown body.');
                         const boxes = container.querySelectorAll<HTMLInputElement>('.markdown-task-checkbox');
-                        onBodyChange?.(next, Array.from(boxes).every((item) => item.checked));
+                        onBodyChange?.(
+                            next,
+                            Array.from(boxes).every((item) => item.checked)
+                        );
                     }
                 }}
             />
@@ -262,7 +266,8 @@ export function MarkdownNoteBody({
                                 const parts = Children.toArray(children).filter(
                                     (part) => typeof part !== 'string' || part.trim()
                                 );
-                                const label = parts.length === 1 && isValidElement(parts[0]) && parts[0].type === 'strong';
+                                const label =
+                                    parts.length === 1 && isValidElement(parts[0]) && parts[0].type === 'strong';
                                 const labelPrefix =
                                     parts.length > 1 &&
                                     isValidElement(parts[0]) &&
@@ -270,7 +275,11 @@ export function MarkdownNoteBody({
                                     isValidElement(parts[1]) &&
                                     parts[1].type === 'br';
                                 return (
-                                    <p className={label ? 'markdown-label' : labelPrefix ? 'markdown-label-prefix' : undefined}>
+                                    <p
+                                        className={
+                                            label ? 'markdown-label' : labelPrefix ? 'markdown-label-prefix' : undefined
+                                        }
+                                    >
                                         {children}
                                     </p>
                                 );
@@ -554,6 +563,7 @@ export function MarkdownNoteEditor({
     maxLength,
     defaultValue,
     onChange,
+    compact = false,
 }: {
     label: string;
     bodyRef: RefObject<HTMLTextAreaElement | null>;
@@ -561,6 +571,8 @@ export function MarkdownNoteEditor({
     maxLength: number;
     defaultValue: string;
     onChange?: (event: ChangeEvent<HTMLTextAreaElement>) => void;
+    /** Icon-only toolbar inside the editor box, with the label kept for screen readers. */
+    compact?: boolean;
 }) {
     const [mode, setMode] = useState<'edit' | 'preview'>('edit');
     const [previewBody, setPreviewBody] = useState(defaultValue);
@@ -596,8 +608,8 @@ export function MarkdownNoteEditor({
     };
 
     return (
-        <div className="field-group editor-body markdown-editor">
-            <MarkdownSyntaxHelp label={label} labelId={labelId} />
+        <div className={`field-group editor-body markdown-editor${compact ? ' markdown-editor-compact' : ''}`}>
+            {!compact && <MarkdownSyntaxHelp label={label} labelId={labelId} />}
             <div className="markdown-editor-toolbar">
                 <div className="segmented markdown-mode" role="group" aria-label={`${label} mode`}>
                     <span className="segment-fill" style={style} aria-hidden="true" />
@@ -623,13 +635,15 @@ export function MarkdownNoteEditor({
                         type="button"
                         className="secondary-button markdown-add-section"
                         aria-label="Add section"
+                        data-tooltip={compact ? 'Add section' : undefined}
                         onClick={insertSection}
                     >
                         <Plus size={14} aria-hidden="true" />
                         <span className="editor-action-full">Add section</span>
                     </button>
                 )}
-                {mode === 'edit' && <ImageLinkEditor bodyRef={bodyRef} />}
+                {mode === 'edit' && <ImageLinkEditor bodyRef={bodyRef} tooltip={compact} />}
+                {compact && <MarkdownSyntaxHelp label={label} labelId={labelId} />}
             </div>
             <textarea
                 ref={bodyRef}
@@ -647,19 +661,73 @@ export function MarkdownNoteEditor({
                 onBlur={() => {
                     leaveOnTab.current = false;
                 }}
+                onPaste={(event) => {
+                    const pasted = event.clipboardData.getData('text/plain');
+                    if (!pasted) return;
+                    const textarea = event.currentTarget;
+                    const { selectionStart: start, selectionEnd: end, value } = textarea;
+                    const insert = linkFromPaste(value.slice(start, end), pasted) ?? cleanPastedList(pasted);
+                    if (insert === null || value.length - (end - start) + insert.length > maxLength) return;
+                    event.preventDefault();
+                    // execCommand keeps the paste in the browser's undo history; setRangeText is the fallback.
+                    if (!document.execCommand('insertText', false, insert)) {
+                        textarea.setRangeText(insert, start, end, 'end');
+                        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                }}
                 onSelect={(event) => {
                     setIndentDepth(markdownIndentDepth(event.currentTarget.value, event.currentTarget.selectionStart));
                 }}
                 onKeyDown={(event) => {
                     if (event.key === 'Escape') {
                         event.preventDefault();
-                        event.stopPropagation();
+                        // The entry editor closes on Escape (asking first if there are unsaved changes).
+                        if (!compact) event.stopPropagation();
                         leaveOnTab.current = true;
                         return;
                     }
                     const leave = leaveOnTab.current;
                     leaveOnTab.current = false;
+                    if (
+                        event.key === 'Enter' &&
+                        !event.shiftKey &&
+                        !event.ctrlKey &&
+                        !event.altKey &&
+                        !event.metaKey &&
+                        !event.nativeEvent.isComposing
+                    ) {
+                        const textarea = event.currentTarget;
+                        const edit = continueMarkdownList(
+                            textarea.value,
+                            textarea.selectionStart,
+                            textarea.selectionEnd
+                        );
+                        if (!edit || textarea.value.length - (edit.to - edit.from) + edit.insert.length > maxLength)
+                            return;
+                        event.preventDefault();
+                        textarea.setSelectionRange(edit.from, edit.to);
+                        // execCommand keeps the edit in the browser's undo history; setRangeText is the fallback.
+                        const done = edit.insert
+                            ? document.execCommand('insertText', false, edit.insert)
+                            : edit.from === edit.to || document.execCommand('delete');
+                        if (!done) {
+                            textarea.setRangeText(edit.insert, edit.from, edit.to, 'end');
+                            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        textarea.setSelectionRange(edit.cursor, edit.cursor);
+                        return;
+                    }
                     if (event.key !== 'Tab' || leave || event.ctrlKey || event.altKey || event.metaKey) return;
+                    const box = event.currentTarget;
+                    const lineStart =
+                        box.selectionStart === 0 ? 0 : box.value.lastIndexOf('\n', box.selectionStart - 1) + 1;
+                    // Shift+Tab on an unindented line has nothing to outdent, so it moves focus out of the box.
+                    if (
+                        event.shiftKey &&
+                        box.selectionStart === box.selectionEnd &&
+                        !/^[ \t]/.test(box.value.slice(lineStart))
+                    )
+                        return;
                     event.preventDefault();
                     const textarea = event.currentTarget;
                     const result = indentMarkdown(
@@ -692,7 +760,10 @@ export function MarkdownNoteEditor({
                         <ArrowRight key={index} size={12} aria-hidden="true" />
                     ))}
                 </span>
-                <span>Tab indents · Shift+Tab outdents · Esc then Tab leaves editor</span>
+                <span>
+                    Tab indents · Shift+Tab outdents · Shift+Tab on an unindented line
+                    {compact ? '' : ' or Esc then Tab'} leaves the editor
+                </span>
             </div>
             {sectionError && mode === 'edit' && (
                 <span className="field-hint" role="alert">

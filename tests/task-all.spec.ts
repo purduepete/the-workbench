@@ -35,7 +35,7 @@ for (const theme of ['midnight', 'light']) {
                         '\n\n'
                     )
                 );
-            await dialog.getByRole('button', { name: 'Save task', exact: true }).click();
+            await dialog.getByRole('button', { name: 'Save', exact: true }).click();
         }
         await expect(page.getByRole('heading', { name: `Work section example ${theme}`, exact: true })).toBeVisible();
         await expect(page.getByRole('heading', { name: `Home section example ${theme}`, exact: true })).toHaveCount(0);

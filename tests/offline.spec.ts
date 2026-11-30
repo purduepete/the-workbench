@@ -27,12 +27,12 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
     await offline.getByRole('button', { name: 'New note', exact: true }).click();
     let dialog = offline.getByRole('dialog');
     await dialog.locator('textarea[name="body"]').fill(journalBody);
-    await dialog.getByRole('button', { name: 'Save note' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await openEditor(offline, 'Global note');
     dialog = offline.getByRole('dialog');
     await dialog.locator('input[name="title"]').fill(globalTitle);
     await dialog.locator('textarea[name="body"]').fill('Saved without Internet');
-    await dialog.getByRole('button', { name: 'Save note' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await offline.reload();
     await expect(offline.getByRole('paragraph').filter({ hasText: journalBody })).toBeVisible();
     await offline
@@ -53,7 +53,7 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
     await offline.getByRole('button', { name: 'New task', exact: true }).click();
     dialog = offline.getByRole('dialog');
     await dialog.getByLabel('Title', { exact: true }).fill(taskTitle);
-    await dialog.getByRole('button', { name: 'Save task' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await offline.getByRole('checkbox', { name: `Complete ${taskTitle}`, exact: true }).check();
     await offline.reload();
     await expect(offline.getByRole('checkbox', { name: `Reopen ${taskTitle}`, exact: true })).toBeChecked();
@@ -101,12 +101,12 @@ test('a cached shell without downloaded records still allows offline capture', a
     await page.goto('/notes');
     await page.getByRole('button', { name: 'New note', exact: true }).click();
     await page.getByRole('dialog').locator('textarea[name="body"]').fill('First local offline journal');
-    await page.getByRole('dialog').getByRole('button', { name: 'Save note' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('paragraph').filter({ hasText: 'First local offline journal' })).toBeVisible();
     await page.goto('/tasks');
     await page.getByRole('button', { name: 'New task', exact: true }).click();
     await page.getByRole('dialog').getByLabel('Title', { exact: true }).fill('First local offline task');
-    await page.getByRole('dialog').getByRole('button', { name: 'Save task' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'First local offline task' })).toBeVisible();
 });

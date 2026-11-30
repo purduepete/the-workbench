@@ -33,7 +33,7 @@ for (const theme of ['midnight', 'light']) {
         await expect(dialog.locator('.markdown-editor-preview strong')).toHaveText('Important detail');
         await expect(dialog.locator('.markdown-editor-preview ul li')).toHaveCount(2);
         await expect(dialog.locator('.markdown-editor-preview ol')).toHaveAttribute('start', '3');
-        await dialog.getByRole('button', { name: 'Save task', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
         const row = page.getByRole('listitem', { name: title, exact: true });
         const details = row.locator('.task-details');
         await page.mouse.move(0, 0);
@@ -109,7 +109,7 @@ test.describe('touch task details', () => {
         const title = 'Touch Markdown task';
         await dialog.getByLabel('Title', { exact: true }).fill(title);
         await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-        await dialog.getByRole('button', { name: 'Save task', exact: true }).tap();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
         const row = page.getByRole('listitem', { name: title, exact: true });
         const details = row.locator('.task-details');
         const isExpanded = () => details.evaluate((node) => node.scrollHeight <= node.clientHeight + 1);
@@ -130,7 +130,7 @@ test.describe('touch task details', () => {
         const title = 'Short touch task';
         await dialog.getByLabel('Title', { exact: true }).fill(title);
         await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill('One short line.');
-        await dialog.getByRole('button', { name: 'Save task', exact: true }).tap();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
         const row = page.getByRole('listitem', { name: title, exact: true });
         await expect(row.locator('.task-details')).toHaveAttribute('data-truncated', 'false');
         await expect(row.getByRole('button', { name: 'Show details', exact: true })).toBeHidden();

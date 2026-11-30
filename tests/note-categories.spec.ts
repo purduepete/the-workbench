@@ -35,7 +35,7 @@ test('global notes show under All and Global, and a note moves between Global an
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
     await dialog.locator('input[name="title"]').fill('Reference list');
-    await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     const global = page.locator('.global-note-card').filter({ hasText: 'Reference list' });
     await page
         .getByRole('group', { name: 'Filter notes', exact: true })
@@ -59,14 +59,14 @@ test('global notes show under All and Global, and a note moves between Global an
     await expect(dialog.getByRole('heading', { name: 'Edit note', exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Date: 11/06/2026', exact: true })).toBeVisible();
     await dialog.locator('textarea[name="body"]').fill('Now a work note');
-    await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(global).toHaveCount(0);
     await filter.getByRole('button', { name: 'Work', exact: true }).click();
     const daily = page.getByRole('region', { name: 'Notes for 11/06/2026' }).locator('.journal-card');
     await expect(daily.filter({ hasText: 'Now a work note' })).toBeVisible();
     await daily.getByRole('button', { name: 'Edit Reference list', exact: true }).click();
     await chooseChip(dialog, 'Section', 'Global');
-    await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(daily).toHaveCount(0);
     await filter.getByRole('button', { name: 'Global', exact: true }).click();
     await expect(global).toContainText('Now a work note');
@@ -94,7 +94,7 @@ test('a day holds several titled notes that move between sections and delete one
         await chooseChip(dialog, 'Section', section);
         await title.fill(heading);
         await body.fill(details);
-        await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(dialog).toHaveCount(0);
     };
     await create('Work', 'Standup', 'Standup details');
@@ -121,7 +121,7 @@ test('a day holds several titled notes that move between sections and delete one
     await expect(body).toHaveValue('Retro details');
     await chooseChip(dialog, 'Section', 'Home');
     await title.fill('Retro at home');
-    await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(headings).toEqual(['Standup']);
     await filter.getByRole('button', { name: 'Home', exact: true }).click();
     await expect.poll(headings).toEqual(['Retro at home', 'Groceries to buy']);
@@ -141,7 +141,7 @@ test('a day holds several titled notes that move between sections and delete one
     await expect(chip(dialog, 'Section')).toHaveAccessibleName('Section: Home');
     await expect(body).toHaveValue('');
     await body.fill('Evening walk');
-    await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(headings).toEqual(['Retro at home', 'Groceries to buy', 'Evening walk']);
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     const journal = await (await page.request.get('/api/journal')).json();
@@ -202,7 +202,7 @@ for (const theme of ['midnight', 'light']) {
         const title = dialog.locator('input[name="title"]');
         const body = dialog.locator('textarea[name="body"]');
         const tags = dialog.locator('input[name="tags"]');
-        const save = () => dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+        const save = () => dialog.getByRole('button', { name: 'Save', exact: true }).click();
         const select = async (name: string) => chooseChip(dialog, 'Section', name);
 
         await title.fill(`Work plan ${theme}`);

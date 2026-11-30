@@ -61,14 +61,14 @@ export interface IdeaDialogProps {
     onDelete: (id: string) => string | null;
 }
 
-const statusOptions: { value: IdeaStatus; label: string }[] = [
+export const statusOptions: { value: IdeaStatus; label: string }[] = [
     { value: 'open', label: 'Open' },
     { value: 'in-progress', label: 'In progress' },
     { value: 'done', label: 'Done' },
 ];
 
 // Dots follow the idea cards: high uses the accent, low the quiet tone.
-const priorityOptions: { value: IdeaPriority; label: string; dot: string }[] = [
+export const priorityOptions: { value: IdeaPriority; label: string; dot: string }[] = [
     { value: 'high', label: 'High', dot: 'var(--accent)' },
     { value: 'medium', label: 'Medium', dot: 'color-mix(in srgb, var(--accent) 50%, var(--quiet))' },
     { value: 'low', label: 'Low', dot: 'var(--quiet)' },
@@ -78,7 +78,7 @@ const priorityOptions: { value: IdeaPriority; label: string; dot: string }[] = [
 const solutionName = (solutions: Solution[], id: string) => solutions.find((item) => item.id === id)?.name ?? id;
 
 /** Enabled solutions, plus the current value so a link to a disabled or removed solution stays visible. */
-function solutionOptions(solutions: Solution[], current: string | null) {
+export function solutionOptions(solutions: Solution[], current: string | null) {
     const listed = solutions.filter((item) => !item.disabled).map((item) => ({ value: item.id, label: item.name }));
     if (current && !listed.some((item) => item.value === current))
         listed.push({ value: current, label: solutionName(solutions, current) });

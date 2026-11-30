@@ -7,7 +7,7 @@ for (const theme of ['midnight', 'light']) {
         const styles = [];
         for (const [path, opener, title, save, card] of [
             ['/ideas', 'New idea', 'Title', 'Save idea', '.idea-card'],
-            ['/notes', 'Global note', 'Title', 'Save note', '.global-note-card'],
+            ['/notes', 'Global note', 'Title', 'Save', '.global-note-card'],
         ]) {
             await page.goto(path);
             await openEditor(page, opener);

@@ -114,12 +114,12 @@ test('task Show details and Show less keep working after editing', async ({ page
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Title', { exact: true }).fill('Phone task');
     await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-    await dialog.getByRole('button', { name: 'Save task', exact: true }).tap();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
     const row = page.getByRole('listitem', { name: 'Phone task', exact: true });
     const details = row.locator('.task-details');
     await checkToggle(row, details);
     await row.getByRole('button', { name: 'Edit Phone task', exact: true }).tap();
-    await dialog.getByRole('button', { name: 'Save task', exact: true }).tap();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(dialog).toBeHidden();
     await checkToggle(row, details);
 });

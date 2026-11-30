@@ -32,9 +32,9 @@ test.afterAll(async () => {
 
 for (const editor of [
     { path: '/ideas', open: 'New idea', save: 'Save idea', title: true },
-    { path: '/notes', open: 'New note', save: 'Save note', title: false },
-    { path: '/notes', open: 'Global note', save: 'Save note', title: true },
-    { path: '/tasks', open: 'New task', save: 'Save task', title: true },
+    { path: '/notes', open: 'New note', save: 'Save', title: false },
+    { path: '/notes', open: 'Global note', save: 'Save', title: true },
+    { path: '/tasks', open: 'New task', save: 'Save', title: true },
 ]) {
     test(`shows clickable authenticated thumbnails in ${editor.open} without saving temporary URLs`, async ({
         page,

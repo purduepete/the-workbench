@@ -173,7 +173,7 @@ for (const theme of ['midnight', 'light']) {
         const dialog = page.getByRole('dialog');
         await dialog.locator('textarea[name="body"]').fill(body);
         await dialog.locator('input[name="tags"]').fill('health, Family');
-        await dialog.getByRole('button', { name: 'Save note' }).click();
+        await dialog.getByRole('button', { name: 'Save' }).click();
         await expect(dialog).toBeHidden();
         await expect(page.getByRole('paragraph').filter({ hasText: body })).toBeVisible();
         await expect(page.getByText(/^Week of \d{2}\/\d{2}\/\d{4}$/)).toBeVisible();
@@ -211,7 +211,7 @@ test('the Date chip picks the day for a new note and a saved note keeps its date
     const dateChip = dialog.getByRole('button', { name: `Date: ${todayLabel}`, exact: true });
     await dateChip.click();
     const calendar = page.getByRole('dialog', { name: 'Choose a date' });
-    await expect(calendar.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    await expect(calendar.getByRole('button', { name: 'Previous month', exact: true })).toBeVisible();
     const todayButton = calendar.getByRole('button', { name: todayLabel, exact: true });
     await expect(todayButton).toHaveAttribute('aria-pressed', 'true');
     await expect(todayButton).toBeFocused();
@@ -221,15 +221,17 @@ test('the Date chip picks the day for a new note and a saved note keeps its date
         'aria-pressed',
         'true'
     );
+    // Today selects the current day and closes the calendar.
     await calendar.getByRole('button', { name: 'Today', exact: true }).click();
-    await expect(calendar).toBeVisible();
-    await expect(todayButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(calendar).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: `Date: ${todayLabel}`, exact: true })).toBeFocused();
+    await dateChip.click();
     await calendar.getByRole('button', { name: otherLabel, exact: true }).click();
     await expect(calendar).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: `Date: ${otherLabel}`, exact: true })).toBeFocused();
     await dialog.locator('textarea[name="body"]').fill('Date chip entry');
-    await dialog.getByRole('button', { name: 'Save note' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
     const day = page.getByRole('region', { name: `Notes for ${otherLabel}` });
     // Only today's notes start open, so open this one to reach its text and Edit button.
@@ -259,13 +261,15 @@ test('calendar arrow keys move between days wherever focus is in the dialog', as
     await previous.click();
     await previous.click();
     const shown = (await calendar.locator('.calendar-month strong').textContent()) ?? '';
-    const [month, year] = shown.split('/');
+    const shownDate = new Date(`${shown} 1`);
+    const month = String(shownDate.getMonth() + 1).padStart(2, '0');
+    const year = String(shownDate.getFullYear());
     await previous.focus();
     await page.keyboard.press('ArrowRight');
     const first = calendar.getByRole('button', { name: `${month}/01/${year}`, exact: true });
     await expect(first).toBeFocused();
     await expect(first).toHaveAttribute('aria-pressed', 'true');
-    await calendar.locator('h2').click();
+    await calendar.locator('.calendar-month strong').click();
     await page.keyboard.press('ArrowDown');
     await expect(calendar.getByRole('button', { name: `${month}/08/${year}`, exact: true })).toBeFocused();
     expect(await page.evaluate(() => String(getSelection()))).toBe('');
@@ -329,9 +333,9 @@ test('idea, note and task editors share the same desktop height', async ({ page 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const editors = [
         { path: '/ideas', open: 'New idea', save: 'Save idea', markdown: true },
-        { path: '/notes', open: 'New note', save: 'Save note', markdown: true },
-        { path: '/notes', open: 'Global note', save: 'Save note', markdown: true },
-        { path: '/tasks', open: 'New task', save: 'Save task', markdown: true },
+        { path: '/notes', open: 'New note', save: 'Save', markdown: true },
+        { path: '/notes', open: 'Global note', save: 'Save', markdown: true },
+        { path: '/tasks', open: 'New task', save: 'Save', markdown: true },
     ];
 
     for (const viewport of [
@@ -399,7 +403,7 @@ test('daily note sections expand and collapse together from the date header', as
     await editor
         .locator('textarea[name="body"]')
         .fill('## Standup\nNotes one\n\n## Planning\nNotes two\n\n## Follow-up\nNotes three');
-    await editor.getByRole('button', { name: 'Save note', exact: true }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toHaveCount(0);
     const card = page.locator('.journal-card').filter({ hasText: 'Notes three' });
     const sections = card.locator('.markdown-section-heading button');
@@ -488,7 +492,7 @@ test('journal notes preview Markdown safely and preserve edits when saved', asyn
 
     await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(body).toHaveValue(markdown);
-    await dialog.getByRole('button', { name: 'Save note' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
     // Saved daily notes start with their sections collapsed.
     const savedSection = page
@@ -530,7 +534,7 @@ for (const { theme, width } of [
         await dialog.locator('textarea[name="body"]').fill(markdown);
         await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
         await expectMarkdownListMarkers(dialog.locator('.markdown-editor-preview'));
-        await dialog.getByRole('button', { name: 'Save note' }).click();
+        await dialog.getByRole('button', { name: 'Save' }).click();
         await expect(dialog).toBeHidden();
         await page
             .getByRole('group', { name: 'Filter notes', exact: true })
@@ -548,7 +552,7 @@ for (const { theme, width } of [
         await dialog.locator('textarea[name="body"]').fill(markdown);
         await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
         await expectMarkdownListMarkers(dialog.locator('.markdown-editor-preview'));
-        await dialog.getByRole('button', { name: 'Save note' }).click();
+        await dialog.getByRole('button', { name: 'Save' }).click();
         await expect(dialog).toBeHidden();
         await expectMarkdownListMarkers(page.locator('.journal-card').filter({ hasText: title }));
     });
@@ -713,7 +717,7 @@ test('global notes can be searched and reopened without pin controls', async ({ 
     await dialog.locator('input[name="title"]').fill(title);
     await dialog.locator('textarea[name="body"]').fill('Reference for later');
     await dialog.locator('input[name="tags"]').fill('reference');
-    await dialog.getByRole('button', { name: 'Save note' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await page
         .getByRole('group', { name: 'Filter notes', exact: true })
         .getByRole('button', { name: 'Global', exact: true })
@@ -755,7 +759,7 @@ test('global note editor previews Markdown and submits its hidden textarea value
     await expect(dialog.locator('.markdown-editor-preview').getByText('global', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(body).toHaveValue('A **global** note.');
-    await dialog.getByRole('button', { name: 'Save note' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
 
     await page
@@ -963,7 +967,7 @@ test('section commentary opens from a rail in each section, and from one rail on
         await page.getByRole('button', { name: 'New note', exact: true }).click();
         await dialog.locator('input[name="title"]').fill(title);
         await dialog.locator('textarea[name="body"]').fill(body);
-        await dialog.getByRole('button', { name: 'Save note', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(dialog).toHaveCount(0);
     };
     await create(prep, '## My qualifications\nCareer summary\n\n## Questions\nWhat is next?');

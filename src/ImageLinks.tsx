@@ -6,7 +6,13 @@ import { browseOneDrive, getOneDriveSession, prepareOneDrive, subscribeOneDriveS
 import type { OneDriveSession, PickedImage } from './oneDrivePicker';
 import { OneDriveThumbnail } from './OneDriveThumbnail';
 
-export function ImageLinkEditor({ bodyRef }: { bodyRef: RefObject<HTMLTextAreaElement | null> }) {
+export function ImageLinkEditor({
+    bodyRef,
+    tooltip = false,
+}: {
+    bodyRef: RefObject<HTMLTextAreaElement | null>;
+    tooltip?: boolean;
+}) {
     const [open, setOpen] = useState(false);
     const [label, setLabel] = useState('');
     const [error, setError] = useState('');
@@ -106,6 +112,7 @@ export function ImageLinkEditor({ bodyRef }: { bodyRef: RefObject<HTMLTextAreaEl
                 type="button"
                 className="secondary-button"
                 aria-label="Add image link"
+                data-tooltip={tooltip ? 'Add image link' : undefined}
                 aria-expanded={open}
                 aria-controls={id}
                 onClick={() => {

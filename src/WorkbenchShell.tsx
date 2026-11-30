@@ -8,6 +8,7 @@ import {
     Check,
     ChevronDown,
     ChevronRight,
+    CloudOff,
     Copy,
     Ellipsis,
     FileText,
@@ -35,21 +36,20 @@ import { commentaryId, sectionKey, sectionKeys, WHOLE_NOTE } from './commentary'
 import type { GlobalNote } from './globalNotesSync';
 import { formatEntryDate, localDateKey, noteHeading, weekStart } from './journal';
 import type { JournalEntry } from './journal';
-import { IdeaDialog, SolutionsDialog } from './IdeasPage';
+import { EntryDialog } from './EntryDialog';
+import type { EntryTarget, EntryType } from './EntryDialog';
+import { SolutionsDialog } from './IdeasPage';
 import type { IdeaInput } from './IdeasPage';
 import { MarkdownNoteBody } from './MarkdownNote';
 import type { SectionCommand } from './MarkdownNote';
 import { countMarkdownTasks, firstUncheckedMarkdownTask, setAllMarkdownTasks } from './markdownTasks';
 import { DetachedCommentary } from './NoteComments';
 import { kindOf } from './NoteCategories';
-import type { NoteKind } from './NoteCategories';
-import { NoteDialog } from './NotesPage';
-import type { JournalEditTarget, NoteSaveInput } from './NotesPage';
+import type { NoteSaveInput } from './NotesPage';
 import { useSearchHighlight } from './searchHighlight';
 import { SelectField } from './SelectField';
 import { SyncBadge, worstStatus } from './SyncBadge';
-import { TaskDialog } from './TasksPage';
-import type { TaskEditorTarget, TaskInput } from './TasksPage';
+import type { TaskInput } from './TasksPage';
 import { THEME_ICONS, useTheme } from './ThemeContext';
 import { ThemeMenu } from './ThemeMenu';
 import type { Idea } from './types';
@@ -585,10 +585,7 @@ export function WorkbenchShell({
     const [hideDoneIdeas, setHideDoneIdeas] = useState(false);
     const [railOpen, setRailOpen] = useState(false);
     const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
-    const [editingNote, setEditingNote] = useState<JournalEditTarget | undefined>();
-    const [editingIdea, setEditingIdea] = useState<Idea | null | undefined>();
-    const [duplicateSource, setDuplicateSource] = useState<Idea | null>(null);
-    const [editingTask, setEditingTask] = useState<TaskEditorTarget | undefined>();
+    const [editing, setEditing] = useState<EntryTarget | null>(null);
     const [taskActionError, setTaskActionError] = useState<string | null>(null);
     const [managingSolutions, setManagingSolutions] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -687,6 +684,17 @@ export function WorkbenchShell({
             ...(space === 'home' ? activeIdeas.flatMap((idea) => idea.tags) : []),
         ])
     ).sort((a, b) => a.localeCompare(b));
+    // Every tag used anywhere, for suggestions in the editor; same-name tags differing only in case appear once.
+    const knownTags = useMemo(() => {
+        const byKey = new Map<string, string>();
+        for (const tag of [
+            ...journal.entries.flatMap((entry) => entry.tags),
+            ...globalNotes.notes.flatMap((note) => note.tags),
+            ...sync.ideas.flatMap((idea) => idea.tags),
+        ])
+            if (!byKey.has(tag.toLocaleLowerCase())) byKey.set(tag.toLocaleLowerCase(), tag);
+        return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+    }, [journal.entries, globalNotes.notes, sync.ideas]);
     const solutionGroups = (() => {
         const counts = new Map<string, number>();
         for (const idea of activeIdeas) {
@@ -886,11 +894,28 @@ export function WorkbenchShell({
         return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     }
 
-    const openNew = () => {
-        if (view === 'tasks') setEditingTask({ id: newId(), taskDate: localDateKey() });
-        else if (view === 'ideas' || view === 'archive') setEditingIdea(null);
-        else setEditingNote({ id: newId(), entryDate: localDateKey() });
-    };
+    const defaultSolution =
+        view === 'ideas' && selectedSolution && selectedSolution !== '__none__' ? selectedSolution : null;
+    const newEntry = (type: EntryType, extra: Partial<Extract<EntryTarget, { mode: 'new' }>> = {}): EntryTarget => ({
+        mode: 'new',
+        type,
+        id: newId(),
+        date: localDateKey(),
+        global: type === 'note' && view === 'global',
+        defaultSolution,
+        ...extra,
+    });
+    const openNew = () =>
+        setEditing(
+            newEntry(
+                view === 'tasks'
+                    ? 'task'
+                    : view === 'ideas' || view === 'archive' || view === 'pinned'
+                      ? 'solution'
+                      : 'note',
+                { chooseType: view === 'everything' }
+            )
+        );
     const toggleTask = (task: ServerTask) => {
         const completed = !task.completed;
         let body: string;
@@ -922,19 +947,12 @@ export function WorkbenchShell({
                 : current
         );
     };
-    const currentTask = tasks.tasks.find((task) => task.id === editingTask?.id);
-    const currentNote = editingNote && activeEntries.find((entry) => entry.id === editingNote.id);
-    const currentGlobal = editingNote && globalNotes.notes.find((note) => note.id === editingNote.id);
-    const initialKind: NoteKind = currentGlobal
-        ? 'global'
-        : currentNote
-          ? kindOf(currentNote.category)
-          : view === 'global'
-            ? 'global'
-            : space;
+    const editingNoteId = editing?.type === 'note' && editing.mode === 'edit' ? editing.id : undefined;
+    const currentNote = editingNoteId ? activeEntries.find((entry) => entry.id === editingNoteId) : undefined;
+    const currentGlobal = editingNoteId ? globalNotes.notes.find((note) => note.id === editingNoteId) : undefined;
     const saveNote = (input: NoteSaveInput) => {
-        if (!editingNote) return 'This note is no longer available.';
-        const id = editingNote.id;
+        if (!editing || !('id' in editing)) return 'This note is no longer available.';
+        const id = editing.id;
         if (input.kind === 'global') {
             const error = globalNotes.save({ id, title: input.title, body: input.body, tags: input.tags });
             return error ?? (currentNote ? journal.remove(id, currentNote.entryDate) : null);
@@ -951,7 +969,10 @@ export function WorkbenchShell({
     };
     const saveIdea = (input: IdeaInput) => {
         const now = new Date().toISOString();
-        const current = editingIdea ? sync.ideas.find((idea) => idea.id === editingIdea.id) : undefined;
+        const current =
+            editing?.mode === 'edit' && editing.type === 'solution'
+                ? sync.ideas.find((idea) => idea.id === editing.idea.id)
+                : undefined;
         return current
             ? sync.update({ ...current, ...input, updatedAt: now })
             : sync.create({
@@ -965,6 +986,57 @@ export function WorkbenchShell({
     };
     const updateIdea = (idea: Idea, update: Partial<Pick<Idea, 'pinned' | 'archived' | 'body'>>) =>
         sync.update({ ...idea, ...update, updatedAt: new Date().toISOString() });
+    const editingKey = (target: EntryTarget) =>
+        target.mode === 'new'
+            ? target.id
+            : target.type === 'task'
+              ? target.task.id
+              : target.type === 'solution'
+                ? target.idea.id
+                : target.id;
+    // New entries share one draft slot per kind and space, so a lost new note can be restored the next time.
+    const draftKey = (target: EntryTarget) =>
+        target.mode === 'new'
+            ? `new:${target.type}:${target.type === 'note' && target.global ? 'global' : space}`
+            : `edit:${editingKey(target)}`;
+    const entryDetails = (target: EntryTarget) => {
+        if (target.mode === 'new') return undefined;
+        if (target.type === 'solution') return { createdAt: target.idea.createdAt, updatedAt: target.idea.updatedAt };
+        if (target.type === 'task') return { createdAt: target.task.createdAt, updatedAt: target.task.updatedAt };
+        const entry = journal.entries.find((item) => item.id === target.id);
+        if (entry) return { createdAt: entry.createdAt, updatedAt: entry.updatedAt };
+        const note = globalNotes.notes.find((item) => item.id === target.id);
+        return note ? { updatedAt: note.updatedAt } : undefined;
+    };
+    const [saveToast, setSaveToast] = useState<{ text: string; queued: boolean; seq: number } | null>(null);
+    useEffect(() => {
+        if (!saveToast) return;
+        const timer = window.setTimeout(() => setSaveToast(null), saveToast.queued ? 5000 : 2200);
+        return () => window.clearTimeout(timer);
+    }, [saveToast]);
+    // Confirms a save; when the server can't be reached the change waits on this device and the toast says so.
+    const announceSave = (error: string | null) => {
+        if (error) return error;
+        const status = worstStatus(sync.status, journal.status, globalNotes.status, comments.status, tasks.status);
+        const queued = !navigator.onLine || status === 'offline' || status === 'paused';
+        setSaveToast((current) => ({
+            text: queued ? 'Saved on this device · will sync when connected' : 'Saved',
+            queued,
+            seq: (current?.seq ?? 0) + 1,
+        }));
+        return null;
+    };
+    const deleteEditing = () => {
+        if (editing?.mode !== 'edit') return null;
+        if (editing.type === 'solution') return sync.remove(editing.idea.id);
+        if (editing.type === 'task') {
+            const current = tasks.tasks.find((task) => task.id === editing.task.id);
+            return current ? tasks.remove(current) : 'This task is no longer available.';
+        }
+        return currentGlobal
+            ? globalNotes.remove(editing.id)
+            : journal.remove(editing.id, currentNote?.entryDate ?? editing.date);
+    };
     const deleteSelected = () => {
         if (!selected) return;
         const error =
@@ -1565,20 +1637,27 @@ export function WorkbenchShell({
                                 data-tooltip="Edit"
                                 data-tooltip-pos="bottom"
                                 onClick={() =>
-                                    selected.type === 'idea'
-                                        ? setEditingIdea(selected.value)
-                                        : selected.type === 'task'
-                                          ? setEditingTask({
-                                                id: selected.value.id,
-                                                taskDate: selected.value.taskDate,
-                                            })
-                                          : setEditingNote({
-                                                id: selected.value.id,
-                                                entryDate:
-                                                    selected.type === 'daily'
-                                                        ? selected.value.entryDate
-                                                        : localDateKey(),
-                                            })
+                                    setEditing(
+                                        selected.type === 'idea'
+                                            ? { mode: 'edit', type: 'solution', idea: selected.value }
+                                            : selected.type === 'task'
+                                              ? { mode: 'edit', type: 'task', task: selected.value }
+                                              : {
+                                                    mode: 'edit',
+                                                    type: 'note',
+                                                    id: selected.value.id,
+                                                    date:
+                                                        selected.type === 'daily'
+                                                            ? selected.value.entryDate
+                                                            : localDateKey(),
+                                                    global: selected.type === 'global',
+                                                    note: {
+                                                        title: selected.value.title,
+                                                        body: selected.value.body,
+                                                        tags: selected.value.tags,
+                                                    },
+                                                }
+                                    )
                                 }
                             >
                                 <Pencil size={15} />
@@ -1652,8 +1731,9 @@ export function WorkbenchShell({
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        setDuplicateSource(selected.value);
-                                                        setEditingIdea(null);
+                                                        setEditing(
+                                                            newEntry('solution', { duplicateSource: selected.value })
+                                                        );
                                                         setReaderMenuOpen(false);
                                                     }}
                                                 >
@@ -1662,12 +1742,12 @@ export function WorkbenchShell({
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        setEditingTask({
-                                                            id: newId(),
-                                                            taskDate: localDateKey(),
-                                                            initialTitle: selected.value.title,
-                                                            initialBody: selected.value.body,
-                                                        });
+                                                        setEditing(
+                                                            newEntry('task', {
+                                                                title: selected.value.title,
+                                                                body: selected.value.body,
+                                                            })
+                                                        );
                                                         setReaderMenuOpen(false);
                                                         navigate('/tasks');
                                                     }}
@@ -1840,71 +1920,32 @@ export function WorkbenchShell({
                     </div>
                 </aside>
             )}{' '}
-            {editingNote && (
-                <NoteDialog
-                    key={editingNote.id}
-                    entryDate={currentNote?.entryDate ?? editingNote.entryDate}
-                    note={
-                        currentNote
-                            ? {
-                                  title: currentNote.title,
-                                  body: currentNote.body,
-                                  tags: currentNote.tags,
-                                  kind: kindOf(currentNote.category),
-                              }
-                            : currentGlobal
-                              ? {
-                                    title: currentGlobal.title,
-                                    body: currentGlobal.body,
-                                    tags: currentGlobal.tags,
-                                    kind: 'global',
-                                }
-                              : undefined
-                    }
-                    initialKind={initialKind}
-                    fixedKind
-                    onClose={() => setEditingNote(undefined)}
-                    onSave={saveNote}
-                    onDelete={() =>
-                        currentGlobal
-                            ? globalNotes.remove(editingNote.id)
-                            : journal.remove(editingNote.id, currentNote?.entryDate ?? editingNote.entryDate)
-                    }
-                    onDraftProtectionChange={onDraftProtectionChange}
-                />
-            )}
-            {editingIdea !== undefined && (
-                <IdeaDialog
-                    key={editingIdea?.id ?? duplicateSource?.id ?? 'new'}
-                    idea={editingIdea}
-                    duplicateSource={duplicateSource}
+            {editing && (
+                <EntryDialog
+                    key={editingKey(editing)}
+                    target={editing}
+                    space={space}
+                    knownTags={knownTags}
                     solutions={solutionsState.solutions}
-                    defaultSolution={
-                        view === 'ideas' && selectedSolution && selectedSolution !== '__none__'
-                            ? selectedSolution
-                            : null
-                    }
-                    onClose={() => {
-                        setEditingIdea(undefined);
-                        setDuplicateSource(null);
-                    }}
-                    onSave={saveIdea}
-                    onDelete={sync.remove}
+                    draftKey={draftKey(editing)}
+                    details={entryDetails(editing)}
+                    onSaveNote={(input) => announceSave(saveNote(input))}
+                    onSaveTask={(input: TaskInput) => announceSave(tasks.save(input))}
+                    onSaveSolution={(input) => announceSave(saveIdea(input))}
+                    onDelete={deleteEditing}
+                    onClose={() => setEditing(null)}
                     onDraftProtectionChange={onDraftProtectionChange}
                 />
             )}
-            {editingTask && (
-                <TaskDialog
-                    key={editingTask.id}
-                    target={editingTask}
-                    task={currentTask}
-                    category={currentTask?.category ?? space}
-                    fixedCategory
-                    onSave={(value: TaskInput) => tasks.save(value)}
-                    onDelete={() => (currentTask ? tasks.remove(currentTask) : 'This task is no longer available.')}
-                    onClose={() => setEditingTask(undefined)}
-                    onDraftProtectionChange={onDraftProtectionChange}
-                />
+            {saveToast && (
+                <div key={saveToast.seq} className="wb-save-toast" data-queued={saveToast.queued} role="status">
+                    {saveToast.queued ? (
+                        <CloudOff size={14} aria-hidden="true" />
+                    ) : (
+                        <Check size={14} aria-hidden="true" />
+                    )}
+                    {saveToast.text}
+                </div>
             )}
             {managingSolutions && (
                 <SolutionsDialog

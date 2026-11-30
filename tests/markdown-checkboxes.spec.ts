@@ -47,7 +47,7 @@ test('ticking a task checklist item saves the task details', async ({ page }) =>
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Title', { exact: true }).fill('Checklist task');
     await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-    await dialog.getByRole('button', { name: 'Save task', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     const row = page.getByRole('listitem', { name: 'Checklist task', exact: true });
     const milk = row.getByRole('checkbox', { name: 'Buy milk', exact: true });
     await milk.click();
@@ -69,7 +69,7 @@ test('clicking task checkboxes neither expands the details nor focuses the row o
     await dialog
         .getByRole('textbox', { name: 'Details', exact: true })
         .fill(items.map((item) => `- [ ] ${item}`).join('\n'));
-    await dialog.getByRole('button', { name: 'Save task', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     const row = page.getByRole('listitem', { name: 'Long checklist task', exact: true });
     const details = row.locator('.task-details');
     const isExpanded = () => details.evaluate((node) => node.scrollHeight <= node.clientHeight + 1);

@@ -118,11 +118,18 @@ button {
     border-radius: 0;
 }
 
-button:focus-visible,
+/* Focus rings show only for keyboard use (see focusModality.ts): each focus-visible rule adds
+   :not(.pointer-input *). Text fields and text areas keep the ring for mouse users, since typing goes there. */
+button:focus-visible:not(.pointer-input *),
 input:focus-visible,
 textarea:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+}
+
+/* Removes the browser's default focus outline after mouse or touch input. */
+.pointer-input :focus-visible:not(input, textarea) {
+    outline: none;
 }
 
 ::selection {
@@ -355,7 +362,7 @@ textarea:focus-visible {
     color: var(--accent-contrast);
 }
 
-.theme-picker-options button:focus-visible {
+.theme-picker-options button:focus-visible:not(.pointer-input *) {
     z-index: 2;
     outline: 0;
     box-shadow: inset 0 0 0 2px var(--accent);
@@ -434,7 +441,7 @@ main.page-width {
     color: var(--text);
     background: var(--hover);
 }
-.local-badge-button:focus-visible {
+.local-badge-button:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
 }
@@ -746,12 +753,12 @@ main.page-width {
 /* Keyboard focus expands on hover-capable devices. Touch browsers can mark restored focus as focus-visible,
    which would override Show less, so touch devices rely on the Show details button alone. */
 @media (hover: hover) {
-    :is(.idea-markdown-card, .task-row):focus-visible :is(.idea-details, .task-details),
-    :is(.idea-details, .task-details):has(:focus-visible) {
+    :is(.idea-markdown-card, .task-row):focus-visible:not(.pointer-input *) :is(.idea-details, .task-details),
+    :is(.idea-details, .task-details):has(:focus-visible:not(.pointer-input *)) {
         max-height: var(--details-height);
     }
 
-    .idea-markdown-card:focus-visible .idea-title {
+    .idea-markdown-card:focus-visible:not(.pointer-input *) .idea-title {
         display: block;
         overflow: visible;
     }
@@ -784,8 +791,8 @@ main.page-width {
         transition: opacity 150ms ease-out 350ms;
     }
 
-    :is(.idea-markdown-card, .task-row):focus-visible .details-more,
-    :is(.idea-details, .task-details):has(:focus-visible) + .details-more {
+    :is(.idea-markdown-card, .task-row):focus-visible:not(.pointer-input *) .details-more,
+    :is(.idea-details, .task-details):has(:focus-visible:not(.pointer-input *)) + .details-more {
         opacity: 0;
         transition-delay: 0ms;
     }
@@ -1279,7 +1286,7 @@ form.idea-form > .field-group:first-child {
     cursor: pointer;
 }
 
-.solution-setting input:focus-visible {
+.solution-setting input:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
@@ -2142,15 +2149,23 @@ div.markdown-task-text {
     padding: 8px 16px;
 }
 
-.calendar-dialog {
-    width: min(420px, calc(100vw - 32px));
+/* Compact date picker anchored to a date chip; rendered inside the open dialog so it stays in the top layer. */
+.calendar-popover {
+    z-index: 1000;
+    width: 248px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    background: var(--panel);
+    box-shadow: var(--shadow);
 }
 
 .calendar-month {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin: 4px 0 12px;
+    margin-bottom: 4px;
 }
 
 .calendar-month,
@@ -2159,51 +2174,51 @@ div.markdown-task-text {
 }
 
 .calendar-month strong {
-    font-size: 14px;
-    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .calendar-weekdays,
 .calendar-grid {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(7, 30px);
+    justify-content: space-between;
+    row-gap: 2px;
 }
 
 .calendar-weekdays {
-    margin-bottom: 4px;
-    color: var(--muted);
+    color: var(--quiet);
     text-align: center;
-    font-size: 11px;
-    font-weight: 650;
+    font-size: 10.5px;
+    font-weight: 600;
 }
 
 .calendar-weekdays span {
-    padding-block: 5px;
+    padding-block: 4px;
 }
 
 .calendar-day {
-    position: relative;
     display: grid;
-    min-width: 0;
-    aspect-ratio: 1;
+    width: 30px;
+    height: 30px;
+    padding: 0;
     place-items: center;
-    border: 1px solid transparent;
+    border: 0;
+    border-radius: 50%;
     color: var(--text);
     background: transparent;
     cursor: pointer;
+    font-size: 12.5px;
     font-variant-numeric: tabular-nums;
 }
 
-.calendar-day:hover,
-.calendar-day:focus-visible {
-    border-color: var(--accent);
-    background: var(--accent-soft);
+.calendar-day:hover {
+    background: var(--hover);
 }
 
-.calendar-day[aria-pressed='true'] {
-    color: var(--accent-contrast);
-    background: var(--accent);
+.calendar-day:focus-visible:not(.pointer-input *) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .calendar-day[data-outside-month='true'] {
@@ -2211,26 +2226,36 @@ div.markdown-task-text {
 }
 
 .calendar-day[data-today='true'] {
-    outline: 1px solid var(--accent);
-    outline-offset: -2px;
+    box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.calendar-entry-dot {
-    position: absolute;
-    bottom: 4px;
-    width: 4px;
-    height: 4px;
-    background: currentColor;
+.calendar-day[aria-pressed='true'] {
+    color: var(--accent-contrast);
+    background: var(--accent);
 }
 
 .calendar-footer {
-    justify-content: space-between;
-    flex-wrap: wrap;
-    margin-top: 12px;
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 4px;
 }
 
-.calendar-footer .secondary-button {
-    margin-left: auto;
+@media (pointer: coarse) {
+    .calendar-popover {
+        width: auto;
+    }
+
+    .calendar-weekdays,
+    .calendar-grid {
+        grid-template-columns: repeat(7, 36px);
+        column-gap: 2px;
+    }
+
+    .calendar-day {
+        width: 36px;
+        height: 36px;
+        font-size: 14px;
+    }
 }
 
 @media (max-width: 540px) {
@@ -2647,7 +2672,7 @@ div.markdown-task-text {
     background: var(--accent);
 }
 
-.commentary-rail:focus-visible {
+.commentary-rail:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
@@ -2677,7 +2702,7 @@ div.markdown-task-text {
 }
 
 .commentary-mode:hover,
-.commentary-mode:focus-visible,
+.commentary-mode:focus-visible:not(.pointer-input *),
 .commentary-mode[data-confirming='true'] {
     color: var(--accent);
     opacity: 1;
@@ -3097,7 +3122,7 @@ div.markdown-task-text {
         touch-action: none;
     }
 
-    .commentary-grip:focus-visible {
+    .commentary-grip:focus-visible:not(.pointer-input *) {
         outline: 2px solid var(--accent);
         outline-offset: -2px;
     }
@@ -3433,11 +3458,11 @@ div.markdown-task-text {
 }
 
 .commentary-height-grip:hover > span,
-.commentary-height-grip:focus-visible > span {
+.commentary-height-grip:focus-visible:not(.pointer-input *) > span {
     background: var(--accent);
 }
 
-.commentary-height-grip:focus-visible {
+.commentary-height-grip:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
@@ -3528,7 +3553,7 @@ div.markdown-task-text {
     color: var(--text);
     background: var(--hover);
 }
-.select-trigger.wb-space-select:focus-visible {
+.select-trigger.wb-space-select:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
 }
@@ -3732,7 +3757,7 @@ div.markdown-task-text {
     z-index: 60;
 }
 [data-tooltip]:hover::after,
-[data-tooltip]:focus-visible::after {
+[data-tooltip]:focus-visible:not(.pointer-input *)::after {
     opacity: 1;
     visibility: visible;
     transform: translateX(-50%) translateY(0);
@@ -3747,7 +3772,7 @@ div.markdown-task-text {
     transform: translateX(-50%) translateY(2px);
 }
 [data-tooltip-pos='top']:hover::after,
-[data-tooltip-pos='top']:focus-visible::after {
+[data-tooltip-pos='top']:focus-visible:not(.pointer-input *)::after {
     transform: translateX(-50%) translateY(0);
 }
 [data-tooltip-pos='top-left']::after {
@@ -3757,7 +3782,7 @@ div.markdown-task-text {
     transform: translateY(2px);
 }
 [data-tooltip-pos='top-left']:hover::after,
-[data-tooltip-pos='top-left']:focus-visible::after {
+[data-tooltip-pos='top-left']:focus-visible:not(.pointer-input *)::after {
     transform: translateY(0);
 }
 [data-tooltip-pos='bottom-left']::after {
@@ -3765,7 +3790,7 @@ div.markdown-task-text {
     transform: translateY(-2px);
 }
 [data-tooltip-pos='bottom-left']:hover::after,
-[data-tooltip-pos='bottom-left']:focus-visible::after {
+[data-tooltip-pos='bottom-left']:focus-visible:not(.pointer-input *)::after {
     transform: translateY(0);
 }
 [data-tooltip-pos='bottom-right']::after {
@@ -3774,7 +3799,7 @@ div.markdown-task-text {
     transform: translateY(-2px);
 }
 [data-tooltip-pos='bottom-right']:hover::after,
-[data-tooltip-pos='bottom-right']:focus-visible::after {
+[data-tooltip-pos='bottom-right']:focus-visible:not(.pointer-input *)::after {
     transform: translateY(0);
 }
 @media (hover: none) {
@@ -3800,7 +3825,7 @@ div.markdown-task-text {
 }
 .wb-resizer:hover::before,
 .wb-resizer.dragging::before,
-.wb-resizer:focus-visible::before {
+.wb-resizer:focus-visible:not(.pointer-input *)::before {
     left: 1px;
     width: 3px;
     background: var(--accent);
@@ -3973,7 +3998,7 @@ div.markdown-task-text {
 }
 .wb-column-resizer:hover::before,
 .wb-column-resizer.dragging::before,
-.wb-column-resizer:focus-visible::before {
+.wb-column-resizer:focus-visible:not(.pointer-input *)::before {
     top: 0;
     bottom: 0;
     left: 2px;
@@ -4178,7 +4203,7 @@ div.markdown-task-text {
     text-align: left;
 }
 .wb-reader-menu-panel button:hover,
-.wb-reader-menu-panel button:focus-visible {
+.wb-reader-menu-panel button:focus-visible:not(.pointer-input *) {
     background: var(--hover);
 }
 .wb-reader-back {
@@ -4215,22 +4240,23 @@ div.markdown-task-text {
     gap: 5px;
     margin: 0 0 18px;
 }
-.wb-reader-body .markdown-body {
+/* Reader text styles; the editor's Preview shares them so it matches the saved view. */
+:is(.wb-reader-body, .entry-dialog) .markdown-body {
     color: var(--text-soft);
     font-size: 14.5px;
     line-height: 1.68;
 }
-.wb-reader-note .markdown-body .markdown-section-heading {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body .markdown-section-heading {
     border-bottom: 1px solid var(--border);
     margin-bottom: 10px;
     font-size: 15px;
     line-height: 1.4;
 }
-.wb-reader-note .markdown-section-heading button {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-section-heading button {
     padding-block: 4px 8px;
 }
-.wb-reader-note .markdown-body p.markdown-label,
-.wb-reader-note .markdown-body p.markdown-label-prefix > strong:first-child {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body p.markdown-label,
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body p.markdown-label-prefix > strong:first-child {
     margin: 14px 0 4px;
     color: var(--accent-bright);
     font-size: 11px;
@@ -4238,22 +4264,26 @@ div.markdown-task-text {
     letter-spacing: 0.08em;
     text-transform: uppercase;
 }
-.wb-reader-note .markdown-body p.markdown-label-prefix > strong:first-child {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body p.markdown-label-prefix > strong:first-child {
     display: block;
 }
-.wb-reader-note .markdown-body p.markdown-label-prefix > strong:first-child + br {
+:is(.wb-reader-note, .entry-form:not([data-type='task']))
+    .markdown-body
+    p.markdown-label-prefix
+    > strong:first-child
+    + br {
     display: none;
 }
-.wb-reader-note .markdown-body ul ul {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body ul ul {
     margin: 2px 0 2px 2px;
     padding-left: 14px;
     border-left: 1px solid var(--border-strong);
     list-style: none;
 }
-.wb-reader-note .markdown-body li {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body li {
     margin-block: 2px;
 }
-.wb-reader-note .markdown-body li > br + code:last-child {
+:is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body li > br + code:last-child {
     display: block;
     max-width: 100%;
     overflow-x: auto;
@@ -4332,11 +4362,12 @@ div.markdown-task-text {
     background: var(--success);
     transition: width 0.2s ease-out;
 }
-.wb-reader-task .markdown-body .contains-task-list {
+/* Task checklists look the same in the reader and in the editor's Preview. */
+:is(.wb-reader-task, .entry-dialog) .markdown-body .contains-task-list {
     margin: 0;
     padding-left: 0;
 }
-.wb-reader-task .markdown-body li.task-list-item {
+:is(.wb-reader-task, .entry-dialog) .markdown-body li.task-list-item {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
     column-gap: 10px;
@@ -4347,10 +4378,10 @@ div.markdown-task-text {
     font-size: 15px;
     line-height: 1.4;
 }
-.wb-reader-task .markdown-body li.task-list-item:last-child {
+:is(.wb-reader-task, .entry-dialog) .markdown-body li.task-list-item:last-child {
     border-bottom: 0;
 }
-.wb-reader-task .markdown-task-checkbox {
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox {
     appearance: none;
     display: grid;
     place-items: center;
@@ -4362,37 +4393,37 @@ div.markdown-task-text {
     background: transparent;
     cursor: pointer;
 }
-.wb-reader-task .markdown-task-checkbox:hover {
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox:hover {
     border-color: var(--success);
 }
-.wb-reader-task .markdown-task-checkbox:focus-visible {
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
-.wb-reader-task .markdown-task-checkbox:checked {
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox:checked {
     border-color: var(--success);
     background: var(--success);
 }
-.wb-reader-task .task-list-item[data-checked='true'] > .markdown-task-text {
+:is(.wb-reader-task, .entry-dialog) .task-list-item[data-checked='true'] > .markdown-task-text {
     color: var(--muted);
     text-decoration: none;
 }
 .wb-task-status[data-status='completed'] {
     color: var(--success);
 }
-.wb-reader-task .markdown-task-checkbox:checked::after {
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox:checked::after {
     color: var(--panel);
     content: '✓';
     font-size: 11px;
     font-weight: 700;
     line-height: 1;
 }
-.wb-reader-task .task-list-item > .contains-task-list {
+:is(.wb-reader-task, .entry-dialog) .task-list-item > .contains-task-list {
     grid-column: 2;
 }
 
 /* Reader inline / margin note commentary (matches Option 3 concept) */
-.wb-reader-body .markdown-section-heading svg {
+:is(.wb-reader-body, .entry-dialog) .markdown-section-heading svg {
     display: none;
 }
 .wb-comment-wrap {
@@ -4630,7 +4661,7 @@ div.markdown-task-text {
     text-align: left;
     cursor: pointer;
 }
-.wb-task-content:focus-visible {
+.wb-task-content:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
@@ -4821,5 +4852,858 @@ div.markdown-task-text {
         border-radius: inherit;
         background: var(--accent);
         content: '';
+    }
+}
+
+/* Entry dialog (concept C): a quiet document column on the left and a properties panel on the right.
+   The panel holds Save and the window controls at the top, so there is no separate footer. */
+/* One slow, even ease for every editor resize so the panel and the dialog move together. */
+.entry-dialog {
+    --entry-motion: 460ms cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+.dialog-backdrop.entry-dialog {
+    overflow: hidden;
+    border-color: var(--border);
+    border-radius: 12px;
+    background: var(--panel);
+}
+
+.entry-dialog .entry-form {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+}
+
+.entry-dialog .entry-layout {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 267px;
+    transition: grid-template-columns var(--entry-motion);
+}
+
+.entry-main {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 6px;
+    padding: 22px 28px 24px;
+    overflow-y: auto;
+}
+
+.entry-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 30px;
+}
+
+/* Collapsed properties: the panel slides to zero width and fades, and the document takes the full width. */
+.entry-dialog .entry-layout[data-panel='closed'] {
+    grid-template-columns: minmax(0, 1fr) 0px;
+}
+
+.entry-layout[data-panel='closed'] .entry-side {
+    padding-inline: 0;
+    border-left-color: transparent;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+        padding var(--entry-motion),
+        border-color 240ms ease,
+        opacity 200ms ease,
+        visibility 0s linear 460ms;
+}
+
+.entry-context {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 7px;
+    color: var(--quiet);
+    font-size: 12px;
+}
+
+.entry-context > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+}
+
+.entry-context h2 {
+    margin: 0;
+    color: var(--muted);
+    font-size: inherit;
+    font-weight: 500;
+}
+
+.entry-dialog .entry-title-input {
+    width: 100%;
+    margin: 2px 0 6px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    color: var(--text);
+    background: transparent;
+    font: inherit;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+}
+
+.entry-dialog .entry-title-input::placeholder {
+    color: var(--quiet);
+    opacity: 0.7;
+}
+
+.entry-dialog .entry-error {
+    margin: 0 0 6px;
+}
+
+/* The body editor is one soft surface: a slim toolbar on top and a borderless text area below. */
+.entry-dialog .markdown-editor-compact {
+    position: relative;
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--page);
+    overflow: hidden;
+    transition: border-color 120ms ease;
+}
+
+.entry-dialog .markdown-editor-compact:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    min-height: 38px;
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border);
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-mode {
+    flex: 0 0 140px;
+    width: 140px;
+    margin-right: auto;
+    border: 0;
+    background: transparent;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar .image-link-fields {
+    flex: 1 0 100%;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-mode .segment-button {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-mode .segment-fill {
+    border-radius: 6px;
+    background: var(--hover);
+}
+
+.entry-dialog .markdown-editor-compact .markdown-mode .segment-button[aria-pressed='true'] {
+    color: var(--text);
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section,
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button,
+.entry-dialog .markdown-editor-compact .markdown-help-trigger {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+    background: transparent;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section:hover,
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button:hover,
+.entry-dialog .markdown-editor-compact .markdown-help-trigger:hover {
+    color: var(--text);
+    background: var(--hover);
+}
+
+.entry-dialog .markdown-editor-compact .editor-action-full {
+    display: none;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-label {
+    display: flex;
+    margin: 0;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-label .field-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* The body fills the editor. Text lines stop at about 760px for readability; the box itself stays full width. */
+.entry-dialog .markdown-editor-compact .markdown-editor-textarea,
+.entry-dialog .markdown-editor-compact .markdown-editor-preview {
+    flex: 1 0 auto;
+    min-height: calc(var(--editor-body-min, 260px) - 40px);
+    margin: 0;
+    padding: 14px max(16px, calc(100% - 776px)) 14px 16px;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    background: transparent;
+    box-shadow: none;
+    resize: none;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-editor-preview {
+    overflow-y: auto;
+    /* The reader's background, so inline code and other text styles look the same as the saved view. */
+    background: var(--panel);
+}
+
+/* Only the depth arrows remain; the keyboard hint lives in the syntax help. */
+.entry-dialog .markdown-editor-compact .markdown-indent-hint {
+    position: absolute;
+    right: 10px;
+    bottom: 8px;
+    padding: 0;
+    pointer-events: none;
+}
+
+.entry-dialog .markdown-editor-compact .markdown-indent-hint > span:last-child {
+    display: none;
+}
+
+.entry-side {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    gap: 18px;
+    /* Matches the main column's top padding and header row so the first field lines up with the header. */
+    padding: 30px 16px 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-left: 1px solid var(--border);
+    background: color-mix(in srgb, var(--rail) 70%, var(--panel));
+    transition:
+        padding var(--entry-motion),
+        border-color 240ms ease,
+        opacity 320ms ease 140ms,
+        visibility 0s;
+}
+
+/* Fixed width keeps the fields from reflowing while the panel slides. */
+.entry-dialog .entry-props {
+    width: 235px;
+}
+
+.entry-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 2px;
+}
+
+.entry-actions .icon-button {
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+    background: transparent;
+}
+
+.entry-actions .icon-button:hover {
+    color: var(--text);
+    background: var(--hover);
+}
+
+/* Save leads the panel's control row; close and maximize stay at the right.
+   It looks like the other icon buttons until there is something to save. */
+.entry-actions .entry-save {
+    margin-right: 4px;
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
+}
+
+.entry-actions .entry-save[data-dirty='true'],
+.entry-actions .entry-save[data-dirty='true']:hover {
+    color: var(--accent-contrast);
+    background: var(--accent);
+}
+
+.entry-actions .entry-save[data-dirty='true']:hover {
+    filter: brightness(1.08);
+}
+
+/* Closing with unsaved text: a small card under the panel controls instead of a label inside the close button. */
+.entry-discard {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 6;
+    width: 220px;
+    padding: 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+}
+
+.entry-discard p {
+    margin: 0 0 10px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.entry-discard-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.entry-discard-actions button {
+    height: 32px;
+    min-height: 32px;
+    margin: 0;
+    padding: 0 8px;
+    justify-content: center;
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.entry-props {
+    display: grid;
+    gap: 14px;
+}
+
+.entry-prop {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.entry-prop[hidden] {
+    display: none;
+}
+
+.entry-side .k {
+    color: var(--quiet);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.entry-side .select-trigger.chip-select {
+    width: 100%;
+    max-width: 100%;
+    height: 32px;
+    justify-content: flex-start;
+    padding: 0 10px;
+    border-color: transparent;
+    border-radius: 7px;
+    background: var(--hover);
+    font-size: 13px;
+}
+
+.entry-side .select-trigger.chip-select:hover,
+.entry-side .select-trigger.chip-select[aria-expanded='true'] {
+    border-color: var(--border-strong);
+}
+
+.entry-side .select-trigger.chip-select .select-chevron {
+    margin-left: auto;
+}
+
+.entry-side .chip-static.chip-select {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border-color: transparent;
+    border-radius: 7px;
+    background: var(--hover);
+}
+
+.entry-tag-field {
+    position: relative;
+}
+
+/* Section outline: jumps to a heading; the current section has a straight accent bar on its left edge. */
+.entry-outline {
+    display: grid;
+    gap: 2px;
+    width: 235px;
+}
+
+.entry-outline .k {
+    margin-bottom: 4px;
+}
+
+.entry-outline button {
+    display: block;
+    overflow: hidden;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 0 6px 6px 0;
+    color: var(--muted);
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.3;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.entry-outline button[data-sub] {
+    padding-left: 20px;
+    font-size: 12.5px;
+}
+
+.entry-outline button:hover {
+    color: var(--text);
+    background: var(--hover);
+}
+
+.entry-outline button[aria-current] {
+    color: var(--text);
+    background: var(--hover);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Read-only facts about the entry, kept quiet at the bottom of the panel. */
+.entry-details {
+    display: grid;
+    gap: 6px;
+    width: 235px;
+    margin: auto 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+}
+
+.entry-details > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.entry-details dt {
+    color: var(--quiet);
+}
+
+.entry-details dd {
+    margin: 0;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* A kept draft is offered once, above the body. */
+.entry-draft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0 0 8px;
+    padding: 8px 10px 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-radius: 8px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    font-size: 12.5px;
+}
+
+.entry-draft > span {
+    flex: 1 1 260px;
+}
+
+.entry-draft button {
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.entry-draft-restore {
+    color: var(--accent-contrast);
+    background: var(--accent);
+    font-weight: 600;
+}
+
+.entry-draft-dismiss {
+    color: var(--muted);
+    background: transparent;
+}
+
+.entry-draft-dismiss:hover {
+    color: var(--text);
+    background: var(--hover);
+}
+
+/* Save confirmation after the editor closes. */
+.wb-save-toast {
+    position: fixed;
+    bottom: max(20px, var(--safe-area-bottom));
+    left: 50%;
+    z-index: 80;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--text);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+    transform: translateX(-50%);
+    animation: wb-toast-in 220ms ease;
+}
+
+.wb-save-toast svg {
+    color: var(--success);
+}
+
+.wb-save-toast[data-queued='true'] svg {
+    color: var(--muted);
+}
+
+@keyframes wb-toast-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 8px);
+    }
+}
+
+/* Tags field: chips and the typing input share one box that grows a row at a time. */
+.entry-side .entry-tags-input {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 32px;
+    padding: 3px 6px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: var(--hover);
+    cursor: text;
+}
+
+.entry-side .entry-tags-input input {
+    flex: 1 0 60px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 4px;
+    border: 0;
+    outline: 0;
+    color: var(--text);
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+}
+
+/* Same look as the rail's tag chips, with a remove button. */
+.entry-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 22px;
+    padding: 0 2px 0 7px;
+    border-radius: 4px;
+    color: var(--text);
+    background: var(--active);
+    font-size: 12px;
+    line-height: 1;
+    cursor: default;
+}
+
+.entry-tag-chip button {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    color: var(--muted);
+    background: transparent;
+    cursor: pointer;
+}
+
+.entry-tag-chip button:hover {
+    color: var(--text);
+    background: var(--hover);
+}
+
+/* Suggestions from tags already in use, under the tags field. */
+.entry-tag-suggestions {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    left: 0;
+    z-index: 7;
+    margin: 0;
+    padding: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    list-style: none;
+}
+
+.entry-tag-suggestions li {
+    padding: 6px 8px;
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.entry-tag-suggestions li[aria-selected='true'],
+.entry-tag-suggestions li:hover {
+    background: var(--hover);
+}
+
+.entry-tag-suggestions mark {
+    color: inherit;
+    background: transparent;
+    font-weight: 700;
+}
+
+/* "Add “tag”" for a tag that isn't in use yet; set apart from existing tags by a divider. */
+.entry-tag-suggestions .entry-tag-new {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+}
+
+.entry-tag-suggestions li + .entry-tag-new {
+    margin-top: 3px;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 5px 5px;
+}
+
+.entry-side .entry-tags-input input::placeholder {
+    color: var(--quiet);
+}
+
+.entry-side .entry-tags-input:focus-within {
+    border-color: var(--accent);
+}
+
+@media (min-width: 861px) {
+    /* One desktop size: the editor fills the screen, leaving a 16px margin so the backdrop stays visible. */
+    .dialog-backdrop.entry-dialog {
+        --dialog-top: 16px;
+        width: calc(100% - 32px);
+        max-width: 1750px;
+        height: min(var(--entry-height, 100dvh), calc(100dvh - 32px));
+        max-height: calc(100dvh - 32px);
+    }
+
+    /* Bottom-edge grip for the editor height; the bar shows on hover, focus and while dragging. */
+    .entry-height-handle {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 3;
+        height: 8px;
+        cursor: ns-resize;
+        touch-action: none;
+    }
+
+    .entry-height-handle::after {
+        position: absolute;
+        bottom: 2px;
+        left: 50%;
+        width: 44px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--quiet);
+        content: '';
+        opacity: 0;
+        transform: translateX(-50%);
+        transition: opacity 150ms ease;
+    }
+
+    .entry-height-handle:hover::after,
+    .entry-height-handle:focus-visible:not(.pointer-input *)::after,
+    .entry-dialog[data-resizing] .entry-height-handle::after {
+        opacity: 0.8;
+    }
+
+    .entry-height-handle:focus-visible:not(.pointer-input *) {
+        outline: none;
+    }
+
+    .entry-dialog[data-resizing] {
+        user-select: none;
+        cursor: ns-resize;
+    }
+}
+@media (max-width: 860px) {
+    .entry-height-handle {
+        display: none;
+    }
+    .dialog-backdrop.entry-dialog {
+        inset: 0;
+        width: 100%;
+        max-width: none;
+        height: 100dvh;
+        max-height: none;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+    }
+
+    .entry-dialog {
+        --editor-body-min: 220px;
+    }
+
+    .entry-dialog .entry-layout {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+    }
+
+    .entry-main {
+        overflow: visible;
+        padding: max(14px, var(--safe-area-top)) max(16px, var(--safe-area-right)) 12px max(16px, var(--safe-area-left));
+    }
+
+    .entry-header {
+        min-height: 40px;
+    }
+
+    .entry-dialog .entry-title-input {
+        font-size: 22px;
+    }
+
+    .entry-side {
+        max-height: 640px;
+        overflow: hidden;
+        padding: 4px max(16px, var(--safe-area-right)) 16px max(16px, var(--safe-area-left));
+        border-left: 0;
+        background: transparent;
+        transition:
+            max-height var(--entry-motion),
+            padding var(--entry-motion),
+            opacity 320ms ease 140ms,
+            visibility 0s;
+    }
+
+    /* Below the body on phones, the panel folds up instead of sliding sideways. */
+    .entry-layout[data-panel='closed'] .entry-side {
+        max-height: 0;
+        padding-block: 0;
+        transition:
+            max-height var(--entry-motion),
+            padding var(--entry-motion),
+            opacity 200ms ease,
+            visibility 0s linear 460ms;
+    }
+
+    .entry-dialog .entry-props {
+        width: auto;
+    }
+    .entry-details {
+        width: auto;
+        margin-top: 4px;
+    }
+
+    .entry-props {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .entry-props > label.entry-prop {
+        grid-column: 1 / -1;
+    }
+
+    .entry-discard {
+        width: min(260px, calc(100vw - 32px));
+    }
+}
+
+@media (pointer: coarse) {
+    .entry-actions .icon-button,
+    .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section,
+    .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button,
+    .entry-dialog .markdown-editor-compact .markdown-help-trigger {
+        width: 40px;
+        min-width: 40px;
+        height: 40px;
+        min-height: 40px;
+    }
+
+    .entry-dialog .markdown-editor-compact .markdown-mode .segment-button {
+        height: 40px;
+    }
+
+    .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-mode {
+        flex-basis: 160px;
+        width: 160px;
+    }
+
+    .entry-side .select-trigger.chip-select,
+    .entry-side .chip-static.chip-select,
+    .entry-side .entry-tags-input,
+    .entry-discard-actions button {
+        min-height: 40px;
+    }
+
+    .entry-discard-actions button {
+        height: 40px;
+    }
+
+    .entry-tag-chip {
+        height: 28px;
+    }
+
+    .entry-tag-chip button {
+        width: 26px;
+        height: 26px;
+    }
+
+    .entry-tag-suggestions li {
+        padding: 10px;
+    }
+}
+
+/* iOS zooms into fields under 16px; other touch browsers keep the compact size. */
+@supports (-webkit-touch-callout: none) {
+    .entry-side .entry-tags-input input {
+        font-size: 16px;
     }
 }
