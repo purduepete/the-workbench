@@ -27,7 +27,7 @@ export interface JournalNoteInput {
 
 export const emptyJournalState = (): JournalState => ({ server: [], outbox: [] });
 
-const uuid = () => globalThis.crypto.randomUUID();
+import { uuid } from './uuid';
 
 /**
  * The note a queued change belongs to. Changes queued before multiple daily notes have no id; they belong to the one

@@ -19,7 +19,7 @@ export interface NoteComment {
 }
 
 export const emptyCommentsState = (): CommentsState => ({ server: [], outbox: [] });
-const uuid = () => globalThis.crypto.randomUUID();
+import { uuid } from './uuid';
 
 /** Confirmed comments with queued changes on top, grouped by note and oldest first. */
 export function localComments(state: CommentsState): Map<string, NoteComment[]> {

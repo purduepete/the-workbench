@@ -34,7 +34,7 @@ export interface TaskEditorTarget {
     initialTitle?: string;
     initialBody?: string;
 }
-type TaskInput = { id: string; taskDate: string; category: TaskCategory; title: string; body: string };
+export type TaskInput = { id: string; taskDate: string; category: TaskCategory; title: string; body: string };
 
 function TaskCategories<T extends TaskSection>({
     value,
@@ -73,7 +73,7 @@ function TaskCategories<T extends TaskSection>({
     );
 }
 
-function TaskDialog({
+export function TaskDialog({
     target,
     task,
     category,
@@ -81,6 +81,7 @@ function TaskDialog({
     onDelete,
     onClose,
     onDraftProtectionChange,
+    fixedCategory = false,
 }: {
     target: TaskEditorTarget;
     task: ServerTask | undefined;
@@ -89,6 +90,7 @@ function TaskDialog({
     onDelete: () => string | null;
     onClose: () => void;
     onDraftProtectionChange: (value: boolean) => void;
+    fixedCategory?: boolean;
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const editorSize = useEditorSize();
@@ -198,17 +200,19 @@ function TaskDialog({
                     defaultValue={initialTitle}
                 />
                 <div className="editor-chips">
-                    <SelectField
-                        ariaLabel="Section"
-                        icon={Layers}
-                        className="chip-select"
-                        value={section}
-                        options={[
-                            { value: 'home', label: 'Home' },
-                            { value: 'work', label: 'Work' },
-                        ]}
-                        onChange={(value) => setSection(value as TaskCategory)}
-                    />
+                    {!fixedCategory && (
+                        <SelectField
+                            ariaLabel="Section"
+                            icon={Layers}
+                            className="chip-select"
+                            value={section}
+                            options={[
+                                { value: 'home', label: 'Home' },
+                                { value: 'work', label: 'Work' },
+                            ]}
+                            onChange={(value) => setSection(value as TaskCategory)}
+                        />
+                    )}
                     <DateField label="Date" value={taskDate} onChange={task ? undefined : setTaskDate} />
                 </div>
                 <MarkdownNoteEditor
@@ -432,7 +436,7 @@ export function TasksPage({
     useSearchHighlight(workspaceRef, query, '.task-row');
     const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
     const { storageWarning } = useTheme();
-    const notice = tasks.notice ?? categoryNotice ?? storageWarning;
+    const notice = tasks.notice ?? tasks.syncError ?? categoryNotice ?? storageWarning;
     const selectCategory = (value: TaskSection) => {
         setCategory(value);
         setCategoryNotice(writeTaskCategory(value));

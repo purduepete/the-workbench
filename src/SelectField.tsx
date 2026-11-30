@@ -7,6 +7,7 @@ import type { LucideIcon } from 'lucide-react';
 export interface SelectFieldOption {
     value: string;
     label: string;
+    icon?: LucideIcon;
     /** A small colored dot beside the label, such as a priority level. */
     dot?: string;
     /** Draws a rule above the option, for an action set apart from the choices. */
@@ -20,6 +21,7 @@ interface SelectFieldProps {
     ariaLabel: string;
     icon?: LucideIcon;
     className?: string;
+    minPanelWidth?: number;
     /** Quiet text before the value, such as "Status", for chips that have no visible label. */
     prefix?: string;
 }
@@ -40,6 +42,7 @@ export function SelectField({
     ariaLabel,
     icon: Icon,
     className = '',
+    minPanelWidth = 180,
     prefix,
 }: SelectFieldProps) {
     const [open, setOpen] = useState(false);
@@ -72,7 +75,7 @@ export function SelectField({
         if (!rect) return;
         const below = window.innerHeight - rect.bottom;
         const openUp = below < Math.min(PANEL_MAX_HEIGHT, 160) && rect.top > below;
-        const minWidth = Math.max(rect.width, 180);
+        const minWidth = Math.max(rect.width, minPanelWidth);
         setPosition({
             position: 'fixed',
             left: Math.max(8, Math.min(rect.left, window.innerWidth - minWidth - 8)),
@@ -81,7 +84,7 @@ export function SelectField({
             maxHeight: Math.min(PANEL_MAX_HEIGHT, (openUp ? rect.top : below) - 12),
             ...(openUp ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
         });
-    }, []);
+    }, [minPanelWidth]);
 
     useLayoutEffect(() => {
         if (open) place();
@@ -190,6 +193,7 @@ export function SelectField({
                     >
                         {options.map((option, index) => {
                             const active = option.value === value;
+                            const OptionIcon = option.icon;
                             return (
                                 <div
                                     key={option.value}
@@ -204,6 +208,7 @@ export function SelectField({
                                     <span className="select-check">
                                         {active && <Check size={14} aria-hidden="true" />}
                                     </span>
+                                    {OptionIcon && <OptionIcon size={15} aria-hidden="true" />}
                                     {option.dot && (
                                         <span
                                             className="select-dot"

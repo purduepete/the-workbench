@@ -24,7 +24,7 @@ export interface GlobalNote {
 }
 
 export const emptyGlobalNotesState = (): GlobalNotesState => ({ server: [], outbox: [] });
-const uuid = () => globalThis.crypto.randomUUID();
+import { uuid } from './uuid';
 
 export function localGlobalNotes(state: GlobalNotesState): GlobalNote[] {
     const notes = new Map<string, GlobalNote>(

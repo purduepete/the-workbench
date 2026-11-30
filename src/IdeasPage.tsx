@@ -42,7 +42,7 @@ import { defaultPriority, statusForSolution } from '../shared/status';
 import { ExpandableMarkdownBody, MarkdownNoteEditor } from './MarkdownNote';
 import { useDetailsHover } from './useDetailsHover';
 
-interface IdeaInput {
+export interface IdeaInput {
     title: string;
     body: string;
     tags: string[];
@@ -51,7 +51,7 @@ interface IdeaInput {
     priority: IdeaPriority;
 }
 
-interface IdeaDialogProps {
+export interface IdeaDialogProps {
     idea: Idea | null;
     duplicateSource?: Idea | null;
     solutions: Solution[];
@@ -85,13 +85,13 @@ function solutionOptions(solutions: Solution[], current: string | null) {
     return listed;
 }
 
-interface SolutionsDialogProps {
+export interface SolutionsDialogProps {
     solutions: Solution[];
     onToggle: (id: string, disabled: boolean) => Promise<string | null>;
     onClose: () => void;
 }
 
-function SolutionsDialog({ solutions, onToggle, onClose }: SolutionsDialogProps) {
+export function SolutionsDialog({ solutions, onToggle, onClose }: SolutionsDialogProps) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const returnFocusRef = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const [error, setError] = useState<string | null>(null);
@@ -130,7 +130,7 @@ function SolutionsDialog({ solutions, onToggle, onClose }: SolutionsDialogProps)
                     <div>
                         <p className="eyebrow">Applies on every device</p>
                         <h2 id="solutions-dialog-title">Manage solutions</h2>
-                        <p>Unchecked solutions leave the pickers. Ideas already linked keep their link.</p>
+                        <p>Unchecked solutions leave the pickers. Entries already linked keep their link.</p>
                     </div>
                 </div>
                 {solutions.length > 0 ? (
@@ -178,7 +178,7 @@ const views: { id: IdeaView; label: string; icon: typeof Lightbulb }[] = [
     { id: 'archived', label: 'Archived', icon: Archive },
 ];
 
-function IdeaDialog({
+export function IdeaDialog({
     idea,
     duplicateSource,
     solutions,
@@ -225,7 +225,7 @@ function IdeaDialog({
         const formData = new FormData(event.currentTarget);
         const title = String(formData.get('title') ?? '').trim();
         if (!title) {
-            setFormError('Add a title before saving this idea.');
+            setFormError('Add a title before saving.');
             titleRef.current?.focus();
             return;
         }
@@ -292,8 +292,8 @@ function IdeaDialog({
             >
                 <div className="dialog-heading">
                     <div>
-                        <p className="eyebrow">Idea</p>
-                        <h2 id="idea-dialog-title">{idea ? 'Edit idea' : 'New idea'}</h2>
+                        <p className="eyebrow">Solution</p>
+                        <h2 id="idea-dialog-title">{idea ? 'Edit solution note' : 'New solution note'}</h2>
                     </div>
                 </div>
                 <label className="sr-only" htmlFor="idea-title-input">
@@ -379,7 +379,7 @@ function IdeaDialog({
                             type="button"
                             className="danger-button"
                             data-confirming={confirmingDelete}
-                            aria-label={confirmingDelete ? 'Confirm delete' : 'Delete idea'}
+                            aria-label={confirmingDelete ? 'Confirm delete' : 'Delete'}
                             onClick={handleDelete}
                             onBlur={() => setConfirmingDelete(false)}
                         >
@@ -389,7 +389,7 @@ function IdeaDialog({
                     )}
                     <button type="submit" className="primary-button">
                         <Check size={15} aria-hidden="true" />
-                        Save idea
+                        Save
                     </button>
                 </div>
             </form>
@@ -590,7 +590,7 @@ export function IdeasPage({
     const [initialView] = useState(readIdeaView);
     const [view, setView] = useState<IdeaView>(initialView.view);
     const [viewNotice, setViewNotice] = useState<string | null>(initialView.error);
-    const storageNotice = sync.notice ?? viewNotice;
+    const storageNotice = sync.notice ?? sync.syncError ?? viewNotice;
     const setStorageNotice = (notice: string | null) => {
         if (notice === null) sync.clearNotice();
         setViewNotice(notice);

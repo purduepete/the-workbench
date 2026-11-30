@@ -71,6 +71,8 @@ export function ThemeMenu() {
                 type="button"
                 className="icon-button control-height"
                 aria-label={`Theme: ${selectedLabel}`}
+                data-tooltip={open ? undefined : `Theme: ${selectedLabel}`}
+                data-tooltip-pos="top"
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-controls="theme-picker-popover"

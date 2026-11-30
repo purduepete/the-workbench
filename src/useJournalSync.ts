@@ -33,6 +33,8 @@ export function useJournalSync() {
     const [initial] = useState(readJournalState);
     const [state, setState] = useState(initial.state);
     const [notice, setNotice] = useState<string | null>(initial.error);
+    // Connection and server failures; shown as sync status rather than a banner.
+    const [syncError, setSyncError] = useState<string | null>(null);
     const [phase, setPhase] = useState<'idle' | 'syncing' | 'offline' | 'paused'>(() =>
         navigator.onLine ? 'idle' : 'offline'
     );
@@ -120,12 +122,13 @@ export function useJournalSync() {
                 setReady(true);
             } while (again.current || stateRef.current.outbox.length > 0);
             setPhase('idle');
+            setSyncError(null);
             retryNeeded.current = false;
         } catch (error) {
             retryNeeded.current = true;
             setPhase(error instanceof SyncPaused ? 'paused' : navigator.onLine ? 'paused' : 'offline');
             if (navigator.onLine && !(error instanceof SyncPaused))
-                setNotice(error instanceof Error ? error.message : 'Sync paused. Changes stay on this device.');
+                setSyncError(error instanceof Error ? error.message : 'Sync paused. Changes stay on this device.');
         } finally {
             running.current = false;
         }
@@ -195,6 +198,7 @@ export function useJournalSync() {
         status,
         waiting,
         notice,
+        syncError,
         refreshing: phase === 'syncing',
         refresh: sync,
         clearNotice: () => setNotice(null),

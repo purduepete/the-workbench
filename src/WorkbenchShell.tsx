@@ -1,0 +1,2143 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import {
+    Archive,
+    ArchiveRestore,
+    Boxes,
+    Briefcase,
+    Check,
+    ChevronDown,
+    ChevronRight,
+    Copy,
+    Ellipsis,
+    FileText,
+    Folder,
+    Globe,
+    House,
+    ListTodo,
+    Maximize2,
+    Menu,
+    Minimize2,
+    Pencil,
+    Pin,
+    PinOff,
+    Plus,
+    RefreshCw,
+    Search,
+    Trash2,
+    X,
+} from 'lucide-react';
+import type { ServerTask } from '../shared/tasks';
+import { commentLimits } from '../shared/contracts';
+import type { Solution } from '../shared/contracts';
+import type { NoteComment } from './commentsSync';
+import { commentaryId, sectionKey, sectionKeys, WHOLE_NOTE } from './commentary';
+import type { GlobalNote } from './globalNotesSync';
+import { formatEntryDate, localDateKey, noteHeading, weekStart } from './journal';
+import type { JournalEntry } from './journal';
+import { IdeaDialog, SolutionsDialog } from './IdeasPage';
+import type { IdeaInput } from './IdeasPage';
+import { MarkdownNoteBody } from './MarkdownNote';
+import type { SectionCommand } from './MarkdownNote';
+import { countMarkdownTasks, firstUncheckedMarkdownTask, setAllMarkdownTasks } from './markdownTasks';
+import { DetachedCommentary } from './NoteComments';
+import { kindOf } from './NoteCategories';
+import type { NoteKind } from './NoteCategories';
+import { NoteDialog } from './NotesPage';
+import type { JournalEditTarget, NoteSaveInput } from './NotesPage';
+import { useSearchHighlight } from './searchHighlight';
+import { SelectField } from './SelectField';
+import { SyncBadge, worstStatus } from './SyncBadge';
+import { TaskDialog } from './TasksPage';
+import type { TaskEditorTarget, TaskInput } from './TasksPage';
+import { THEME_ICONS, useTheme } from './ThemeContext';
+import { ThemeMenu } from './ThemeMenu';
+import type { Idea } from './types';
+import type { Route } from './useRoute';
+import type { useCommentsSync } from './useCommentsSync';
+import type { useGlobalNotesSync } from './useGlobalNotesSync';
+import type { useIdeasSync } from './useIdeasSync';
+import type { useJournalSync } from './useJournalSync';
+import type { useSolutions } from './useSolutions';
+import type { useTasksSync } from './useTasksSync';
+
+const STORAGE = {
+    rail: 'the-workbench.shell-rail-width',
+    reader: 'the-workbench.shell-reader-width',
+    columns: 'the-workbench.shell-columns',
+    // Versioned so earlier "show completed" choices reset to the hidden default.
+    completed: 'the-workbench.shell-hide-completed-v2',
+    space: 'the-workbench.shell-space',
+};
+const DEFAULT_COLUMNS = { date: 88, title: 250, tags: 190 };
+type View = 'everything' | 'daily' | 'ideas' | 'archive' | 'tasks' | 'global' | 'pinned';
+type EntrySelected =
+    { type: 'daily'; value: JournalEntry } | { type: 'global'; value: GlobalNote } | { type: 'idea'; value: Idea };
+type Selected = EntrySelected | { type: 'task'; value: ServerTask };
+type ListItem = EntrySelected & { date: string; title: string; body: string; tags: string[]; group: string };
+
+function storedNumber(key: string, fallback: number, min: number, max: number) {
+    try {
+        const value = Number(localStorage.getItem(key));
+        return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    } catch {
+        return fallback;
+    }
+}
+function store(key: string, value: string) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        /* The current layout still works. */
+    }
+}
+function plainText(markdown: string) {
+    return markdown
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/<\/li\s*>\s*(?:<li\b[^>]*>)/gi, ' · ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/(?:\r?\n)[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/g, ' · ')
+        .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '')
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+        .replace(/[*_`>#-]/g, ' ')
+        .replaceAll('[', ' ')
+        .replaceAll(']', ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+// Matches the styles.css breakpoint where the reader opens over the list instead of beside it.
+const readerCoversList = () => window.matchMedia('(max-width: 900px)').matches;
+const PREVIEW_LENGTH = 80;
+/** The first sentence of a note, capped so list rows stay short. */
+function previewText(markdown: string) {
+    const text = plainText(markdown);
+    const sentence = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
+    if (sentence.length <= PREVIEW_LENGTH) return sentence;
+    const cut = sentence.slice(0, PREVIEW_LENGTH);
+    return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), PREVIEW_LENGTH / 2)).trimEnd()}…`;
+}
+function shortDate(value: string) {
+    if (!value) return 'Global';
+    const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(
+        new Date(year, month - 1, day, 12)
+    );
+}
+function monthLabel(value: string) {
+    const [year, month] = value.split('-').map(Number);
+    const now = new Date();
+    const currentMonth = localDateKey().slice(0, 7);
+    const previousMonth = localDateKey(new Date(now.getFullYear(), now.getMonth() - 1, 1, 12)).slice(0, 7);
+    if (value === currentMonth) return 'This month';
+    if (value === previousMonth) return 'Last month';
+    return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(
+        new Date(year, month - 1, 1, 12)
+    );
+}
+function weekGroup(date: string) {
+    return `week:${date.slice(0, 7)}:${weekStart(date)}`;
+}
+function weekLabel(start: string) {
+    if (start === 'evergreen') return 'Global & Pinned';
+    const [year, month, day] = start.split('-').map(Number);
+    const first = new Date(year, month - 1, day, 12);
+    const last = new Date(year, month - 1, day + 6, 12);
+    const a = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(first);
+    const b = new Intl.DateTimeFormat(undefined, {
+        month: first.getMonth() === last.getMonth() ? undefined : 'short',
+        day: 'numeric',
+    }).format(last);
+    return `${a} – ${b}`;
+}
+function dotClass(item: Selected) {
+    if (item.type === 'idea') return 'wb-dot-idea';
+    if (item.type === 'global') return 'wb-dot-global';
+    const category = item.type === 'daily' ? kindOf(item.value.category) : item.value.category;
+    return category === 'home' ? 'wb-dot-home' : 'wb-dot-work';
+}
+function getSelectedCategory(item: Selected, solutions: Solution[]) {
+    if (item.type === 'idea') return solutionName(solutions, item.value.solution) ?? 'Solution';
+    if (item.type === 'global') return 'Global';
+    const category = item.type === 'daily' ? kindOf(item.value.category) : item.value.category;
+    return category === 'home' ? 'Home' : 'Work';
+}
+function solutionName(solutions: Solution[], id: string | null) {
+    return id ? (solutions.find((solution) => solution.id === id)?.name ?? id) : null;
+}
+
+function ResizeHandle({
+    side,
+    value,
+    min,
+    max,
+    reset,
+    onChange,
+    label,
+}: {
+    side: 'rail' | 'reader';
+    value: number;
+    min: number;
+    max: () => number;
+    reset: number;
+    onChange: (value: number) => void;
+    label: string;
+}) {
+    const drag = useRef<{ x: number; value: number } | null>(null);
+    const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (!drag.current) return;
+        const delta = event.clientX - drag.current.x;
+        onChange(Math.min(max(), Math.max(min, drag.current.value + (side === 'rail' ? delta : -delta))));
+    };
+    return (
+        <div
+            className="wb-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={label}
+            aria-valuenow={Math.round(value)}
+            tabIndex={0}
+            title="Drag to resize · Double-click to reset"
+            onDoubleClick={() => onChange(reset)}
+            onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                drag.current = { x: event.clientX, value };
+                event.currentTarget.setPointerCapture(event.pointerId);
+                event.currentTarget.classList.add('dragging');
+            }}
+            onPointerMove={move}
+            onPointerUp={(event) => {
+                move(event);
+                drag.current = null;
+                event.currentTarget.classList.remove('dragging');
+                event.currentTarget.releasePointerCapture(event.pointerId);
+            }}
+            onPointerCancel={(event) => {
+                drag.current = null;
+                event.currentTarget.classList.remove('dragging');
+            }}
+            onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                const delta = event.key === 'ArrowRight' ? 8 : -8;
+                onChange(Math.min(max(), Math.max(min, value + (side === 'rail' ? delta : -delta))));
+            }}
+        />
+    );
+}
+function ColumnHandle({
+    name,
+    value,
+    min,
+    max,
+    onChange,
+}: {
+    name: keyof typeof DEFAULT_COLUMNS;
+    value: number;
+    min: number;
+    max: number;
+    onChange: (value: number) => void;
+}) {
+    const drag = useRef<{ x: number; value: number } | null>(null);
+    return (
+        <span
+            className="wb-column-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={`Resize ${name} column`}
+            tabIndex={0}
+            title="Drag to resize · Double-click to reset"
+            onDoubleClick={() => onChange(DEFAULT_COLUMNS[name])}
+            onPointerDown={(event) => {
+                event.stopPropagation();
+                drag.current = { x: event.clientX, value };
+                event.currentTarget.setPointerCapture(event.pointerId);
+                event.currentTarget.classList.add('dragging');
+            }}
+            onPointerMove={(event) => {
+                if (drag.current)
+                    onChange(
+                        Math.min(
+                            max,
+                            Math.max(
+                                min,
+                                drag.current.value + (event.clientX - drag.current.x) * (name === 'tags' ? -1 : 1)
+                            )
+                        )
+                    );
+            }}
+            onPointerUp={(event) => {
+                drag.current = null;
+                event.currentTarget.classList.remove('dragging');
+                event.currentTarget.releasePointerCapture(event.pointerId);
+            }}
+            onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                const delta = event.key === 'ArrowRight' ? 8 : -8;
+                onChange(Math.min(max, Math.max(min, value + delta * (name === 'tags' ? -1 : 1))));
+            }}
+        />
+    );
+}
+
+function ReaderCommentBlock({
+    id,
+    noteId,
+    label,
+    comment,
+    onSave,
+    onRemove,
+    anchor,
+    sectionExpanded,
+    onSectionExpand,
+    children,
+}: {
+    id: string;
+    noteId: string;
+    label: string;
+    comment: NoteComment | undefined;
+    onSave: (comment: { id: string; noteId: string; body: string }) => string | null;
+    onRemove: (id: string) => string | null;
+    anchor: 'heading' | 'edge';
+    sectionExpanded?: boolean;
+    onSectionExpand?: (expanded: boolean) => void;
+    children: ReactNode;
+}) {
+    const [open, setOpen] = useState(() => Boolean(comment));
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    const hasNote = Boolean(comment);
+    const showCard = editing || (open && hasNote && (sectionExpanded ?? true));
+
+    const startEdit = () => {
+        setDraft(comment?.body ?? '');
+        setError(null);
+        setOpen(true);
+        setEditing(true);
+        onSectionExpand?.(true);
+        requestAnimationFrame(() => textareaRef.current?.focus());
+    };
+
+    const toggle = () => {
+        if (!hasNote) {
+            startEdit();
+            return;
+        }
+        if (open) {
+            setOpen(false);
+            setEditing(false);
+        } else {
+            setOpen(true);
+            onSectionExpand?.(true);
+        }
+    };
+
+    const save = () => {
+        const body = draft.trim();
+        const result = body ? onSave({ id, noteId, body }) : hasNote ? onRemove(id) : null;
+        if (result) {
+            setError(result);
+            return;
+        }
+        setError(null);
+        setEditing(false);
+        setOpen(Boolean(body));
+    };
+
+    const remove = () => {
+        const result = onRemove(id);
+        if (result) {
+            setError(result);
+            return;
+        }
+        setError(null);
+        setEditing(false);
+        setOpen(false);
+    };
+
+    return (
+        <div className="wb-comment-wrap" data-anchor={anchor}>
+            <div className="wb-comment-trigger-row" data-anchor={anchor}>
+                <button
+                    type="button"
+                    className={`wb-comment-toggle ${hasNote ? 'has-note' : ''}`}
+                    aria-expanded={showCard}
+                    aria-label={hasNote ? `Commentary for ${label}` : `Add commentary for ${label}`}
+                    onClick={toggle}
+                >
+                    {hasNote ? (
+                        <>
+                            <span className="wb-comment-dot" aria-hidden="true" />
+                            {showCard ? 'Hide note' : 'Note'}
+                        </>
+                    ) : (
+                        '+ Add note'
+                    )}
+                </button>
+            </div>
+            <div className="wb-comment-grid" data-open={showCard || undefined}>
+                <div className="wb-comment-content">{children}</div>
+                {showCard && (
+                    <aside className="wb-comment-card" aria-label={`Note for ${label}`}>
+                        <div className="wb-comment-card-head">
+                            <span>Note</span>
+                            {!editing && (
+                                <button type="button" className="wb-comment-edit-btn" onClick={startEdit}>
+                                    Edit
+                                </button>
+                            )}
+                        </div>
+                        {editing ? (
+                            <>
+                                <textarea
+                                    ref={textareaRef}
+                                    className="wb-comment-textarea"
+                                    value={draft}
+                                    maxLength={commentLimits.body}
+                                    placeholder="Write a note…"
+                                    aria-label={`Note for ${label}`}
+                                    onChange={(event) => setDraft(event.target.value)}
+                                    onKeyDown={(event) => {
+                                        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                                            event.preventDefault();
+                                            save();
+                                        } else if (event.key === 'Escape') {
+                                            event.preventDefault();
+                                            setEditing(false);
+                                            setError(null);
+                                        }
+                                    }}
+                                />
+                                {error && <p className="wb-comment-error">{error}</p>}
+                                <div className="wb-comment-actions">
+                                    {hasNote && (
+                                        <button type="button" className="wb-comment-delete-btn" onClick={remove}>
+                                            Delete
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="wb-ghost-button"
+                                        onClick={() => {
+                                            setEditing(false);
+                                            setError(null);
+                                        }}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button type="button" className="wb-primary-button" onClick={save}>
+                                        Save
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            comment && <MarkdownNoteBody body={comment.body} className="wb-comment-md markdown-body" />
+                        )}
+                    </aside>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function NoteReader({
+    selected,
+    journal,
+    globalNotes,
+    comments,
+}: {
+    selected: Extract<Selected, { type: 'daily' | 'global' }>;
+    journal: ReturnType<typeof useJournalSync>;
+    globalNotes: ReturnType<typeof useGlobalNotesSync>;
+    comments: ReturnType<typeof useCommentsSync>;
+}) {
+    const note = selected.value;
+    const body = note.body;
+    const heading = selected.type === 'daily' ? noteHeading(note) : note.title;
+    const keys = sectionKeys(body);
+    const sectioned = keys.length > 0;
+    const [command] = useState<SectionCommand>({ expanded: true, seq: 0 });
+    const noteComments = comments.byNote.get(note.id) ?? [];
+    const liveIds = new Set((sectioned ? keys : [WHOLE_NOTE]).map((key) => commentaryId(note.id, key)));
+    const props = (key: string, label: string) => {
+        const id = commentaryId(note.id, key);
+        return {
+            id,
+            label,
+            noteId: note.id,
+            comment: noteComments.find((comment) => comment.id === id),
+            onSave: comments.save,
+            onRemove: comments.remove,
+        };
+    };
+    const saveBody = (next: string) => {
+        if (selected.type === 'daily') {
+            const entry = selected.value;
+            return journal.save({
+                id: entry.id,
+                entryDate: entry.entryDate,
+                title: entry.title,
+                body: next,
+                tags: entry.tags,
+                category: entry.category ?? null,
+            });
+        }
+        const global = selected.value;
+        return globalNotes.save({ id: global.id, title: global.title, body: next, tags: global.tags });
+    };
+    const markdown = (
+        <MarkdownNoteBody
+            body={body || 'No body text.'}
+            className="idea-body journal-body markdown-body"
+            sectionCommand={command}
+            sectionAside={
+                sectioned
+                    ? (sectionHeading, content, section) => (
+                          <ReaderCommentBlock
+                              key={sectionKey(sectionHeading)}
+                              {...props(sectionKey(sectionHeading), sectionHeading)}
+                              anchor="heading"
+                              sectionExpanded={section.expanded}
+                              onSectionExpand={section.setExpanded}
+                          >
+                              {content}
+                          </ReaderCommentBlock>
+                      )
+                    : null
+            }
+            onBodyChange={saveBody}
+        />
+    );
+    return (
+        <>
+            <div className="wb-reader-title-row">
+                <h2>{heading}</h2>
+            </div>
+            {note.tags.length > 0 && (
+                <div className="wb-reader-pills">
+                    {note.tags.map((tag) => (
+                        <span className="pill-meta" key={tag}>
+                            {tag}
+                        </span>
+                    ))}
+                </div>
+            )}
+            {sectioned ? (
+                markdown
+            ) : (
+                <ReaderCommentBlock {...props(WHOLE_NOTE, heading)} anchor="edge">
+                    {markdown}
+                </ReaderCommentBlock>
+            )}
+            <DetachedCommentary
+                comments={noteComments.filter((comment) => !liveIds.has(comment.id))}
+                onRemove={comments.remove}
+            />
+        </>
+    );
+}
+
+interface WorkbenchShellProps {
+    route: Route;
+    navigate: (route: Route) => void;
+    sync: ReturnType<typeof useIdeasSync>;
+    journal: ReturnType<typeof useJournalSync>;
+    globalNotes: ReturnType<typeof useGlobalNotesSync>;
+    comments: ReturnType<typeof useCommentsSync>;
+    tasks: ReturnType<typeof useTasksSync>;
+    solutionsState: ReturnType<typeof useSolutions>;
+    onDraftProtectionChange: (value: boolean) => void;
+}
+export function WorkbenchShell({
+    route,
+    navigate,
+    sync,
+    journal,
+    globalNotes,
+    comments,
+    tasks,
+    solutionsState,
+    onDraftProtectionChange,
+}: WorkbenchShellProps) {
+    const { resolvedTheme, storageWarning } = useTheme();
+    const [space, setSpace] = useState<'home' | 'work'>(() => {
+        try {
+            return localStorage.getItem(STORAGE.space) === 'home' ? 'home' : 'work';
+        } catch {
+            return 'work';
+        }
+    });
+    const [view, setView] = useState<View>(() =>
+        route === '/ideas' && space === 'home' ? 'ideas' : route === '/tasks' ? 'tasks' : 'everything'
+    );
+    const [selectedTag, setSelectedTag] = useState<string | null>(null);
+    const [selectedSolution, setSelectedSolution] = useState<string | null>(null);
+    const [query, setQuery] = useState('');
+    const [selected, setSelected] = useState<Selected | null>(null);
+    const [confirmingReaderDeleteId, setConfirmingReaderDeleteId] = useState<string | null>(null);
+    const [readerClosed, setReaderClosed] = useState(false);
+    const [maximized, setMaximized] = useState(false);
+    const [readerMenuOpen, setReaderMenuOpen] = useState(false);
+    const [hideDoneIdeas, setHideDoneIdeas] = useState(false);
+    const [railOpen, setRailOpen] = useState(false);
+    const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
+    const [editingNote, setEditingNote] = useState<JournalEditTarget | undefined>();
+    const [editingIdea, setEditingIdea] = useState<Idea | null | undefined>();
+    const [duplicateSource, setDuplicateSource] = useState<Idea | null>(null);
+    const [editingTask, setEditingTask] = useState<TaskEditorTarget | undefined>();
+    const [taskActionError, setTaskActionError] = useState<string | null>(null);
+    const [managingSolutions, setManagingSolutions] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [railWidth, setRailWidth] = useState(() => storedNumber(STORAGE.rail, 212, 160, 340));
+    const [readerWidth, setReaderWidth] = useState(() =>
+        storedNumber(STORAGE.reader, 500, 320, Math.max(320, innerWidth - 520))
+    );
+    const [columns, setColumns] = useState(() => {
+        try {
+            return {
+                ...DEFAULT_COLUMNS,
+                ...(JSON.parse(localStorage.getItem(STORAGE.columns) ?? '{}') as Partial<typeof DEFAULT_COLUMNS>),
+            };
+        } catch {
+            return DEFAULT_COLUMNS;
+        }
+    });
+    const [hideCompleted, setHideCompleted] = useState(() => {
+        try {
+            return localStorage.getItem(STORAGE.completed) !== 'false';
+        } catch {
+            return true;
+        }
+    });
+    const listRef = useRef<HTMLDivElement>(null);
+    const readerRef = useRef<HTMLElement>(null);
+    const taskDetailsRef = useRef<HTMLElement>(null);
+    const [checklistProgress, setChecklistProgress] = useState({ checked: 0, total: 0 });
+    useLayoutEffect(() => {
+        const boxes = taskDetailsRef.current?.querySelectorAll<HTMLInputElement>('.markdown-task-checkbox');
+        const checked = boxes ? Array.from(boxes).filter((box) => box.checked).length : 0;
+        const total = boxes?.length ?? 0;
+        setChecklistProgress((current) =>
+            current.checked === checked && current.total === total ? current : { checked, total }
+        );
+    }, [selected, readerClosed]);
+    useSearchHighlight(listRef, query, '.wb-list-row, .wb-task-row');
+    useSearchHighlight(readerRef, query, '.wb-reader-body');
+    useEffect(() => store(STORAGE.rail, String(Math.round(railWidth))), [railWidth]);
+    useEffect(() => store(STORAGE.reader, String(Math.round(readerWidth))), [readerWidth]);
+    useEffect(() => store(STORAGE.columns, JSON.stringify(columns)), [columns]);
+    useEffect(() => store(STORAGE.completed, String(hideCompleted)), [hideCompleted]);
+    useEffect(() => store(STORAGE.space, space), [space]);
+    useEffect(() => {
+        if (space === 'work' && route === '/ideas') navigate('/notes');
+    }, [space, route, navigate]);
+    const [shownRoute, setShownRoute] = useState(route);
+    if (shownRoute !== route) {
+        setShownRoute(route);
+        const routeView: View =
+            route === '/tasks'
+                ? 'tasks'
+                : route === '/ideas'
+                  ? view === 'ideas' || view === 'archive'
+                      ? view
+                      : 'ideas'
+                  : ['everything', 'daily', 'global', 'pinned'].includes(view)
+                    ? view
+                    : 'everything';
+        setView(routeView);
+        setSelectedTag(null);
+        setRailOpen(false);
+        if (route === '/tasks' || view === 'tasks') {
+            setSelected(null);
+            setReaderClosed(false);
+            setMaximized(false);
+        }
+    }
+    useEffect(() => {
+        if (!selected) return;
+        const current =
+            selected.type === 'daily'
+                ? journal.entries.find((item) => item.id === selected.value.id)
+                : selected.type === 'global'
+                  ? globalNotes.notes.find((item) => item.id === selected.value.id)
+                  : selected.type === 'idea'
+                    ? sync.ideas.find((item) => item.id === selected.value.id)
+                    : tasks.tasks.find((item) => item.id === selected.value.id);
+        if (!current) {
+            const timer = window.setTimeout(() => setSelected(null), 0);
+            return () => window.clearTimeout(timer);
+        }
+        if (current === selected.value) return;
+        const timer = window.setTimeout(() => setSelected({ type: selected.type, value: current } as Selected), 0);
+        return () => window.clearTimeout(timer);
+    }, [journal.entries, globalNotes.notes, sync.ideas, tasks.tasks, selected]);
+
+    const activeIdeas = sync.ideas.filter((idea) => !idea.archived);
+    const archivedIdeas = sync.ideas.filter((idea) => idea.archived);
+    const activeEntries = journal.entries.filter((entry) => kindOf(entry.category) === space);
+    const spaceTasks = tasks.tasks.filter((task) => task.category === space);
+    const tags = Array.from(
+        new Set([
+            ...activeEntries.flatMap((entry) => entry.tags),
+            ...globalNotes.notes.flatMap((note) => note.tags),
+            ...(space === 'home' ? activeIdeas.flatMap((idea) => idea.tags) : []),
+        ])
+    ).sort((a, b) => a.localeCompare(b));
+    const solutionGroups = (() => {
+        const counts = new Map<string, number>();
+        for (const idea of activeIdeas) {
+            const key = idea.solution ?? '__none__';
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return [...counts.entries()]
+            .map(([id, count]) => ({
+                id,
+                name: id === '__none__' ? 'Unassigned' : (solutionName(solutionsState.solutions, id) ?? id),
+                count,
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    })();
+    const doneTaskCount = spaceTasks.filter((task) => task.completed).length;
+    const doneIdeaCount = activeIdeas.filter(
+        (idea) =>
+            idea.status === 'done' &&
+            (!selectedSolution ||
+                (selectedSolution === '__none__' ? idea.solution === null : idea.solution === selectedSolution)) &&
+            (!selectedTag || idea.tags.some((tag) => tag.toLocaleLowerCase() === selectedTag.toLocaleLowerCase())) &&
+            (!query.trim() ||
+                `${idea.title} ${idea.body} ${idea.tags.join(' ')}`
+                    .toLocaleLowerCase()
+                    .includes(query.trim().toLocaleLowerCase()))
+    ).length;
+    const title =
+        view === 'ideas' && selectedSolution
+            ? (solutionGroups.find((item) => item.id === selectedSolution)?.name ?? 'Solutions')
+            : (
+                  {
+                      everything: 'Everything',
+                      daily: 'Daily Notes',
+                      ideas: 'Solutions',
+                      archive: 'Archived',
+                      tasks: 'Tasks',
+                      global: 'Global',
+                      pinned: 'Pinned',
+                  } as const
+              )[view];
+    const chooseView = (next: View, solutionId: string | null = null) => {
+        setView(next);
+        if (next !== view || solutionId !== selectedSolution) {
+            setSelected(null);
+            setReaderClosed(false);
+            setMaximized(false);
+        }
+        setSelectedSolution(solutionId);
+        setSelectedTag(null);
+        setQuery('');
+        setGroupOverrides({});
+        setRailOpen(false);
+        navigate(next === 'tasks' ? '/tasks' : next === 'ideas' || next === 'archive' ? '/ideas' : '/notes');
+    };
+    const datedItems: ListItem[] = (() => {
+        const notes = (view === 'everything' || view === 'daily' ? activeEntries : []).map((entry): ListItem => ({
+            type: 'daily',
+            value: entry,
+            date: entry.entryDate,
+            title: noteHeading(entry),
+            body: entry.body,
+            tags: entry.tags,
+            group: weekGroup(entry.entryDate),
+        }));
+        const globals =
+            view === 'everything' || view === 'global'
+                ? globalNotes.notes.map((note): ListItem => ({
+                      type: 'global',
+                      value: note,
+                      date: '',
+                      title: note.title,
+                      body: note.body,
+                      tags: note.tags,
+                      group: 'evergreen',
+                  }))
+                : [];
+        const ideas =
+            space === 'home' && (view === 'everything' || view === 'ideas' || view === 'archive' || view === 'pinned')
+                ? (view === 'archive' ? archivedIdeas : activeIdeas)
+                      .filter(
+                          (idea) =>
+                              (view !== 'pinned' || idea.pinned) &&
+                              (view !== 'ideas' || !hideDoneIdeas || idea.status !== 'done') &&
+                              (view !== 'ideas' ||
+                                  !selectedSolution ||
+                                  (selectedSolution === '__none__'
+                                      ? idea.solution === null
+                                      : idea.solution === selectedSolution))
+                      )
+                      .map((idea): ListItem => {
+                          const date = localDateKey(new Date(idea.updatedAt));
+                          return {
+                              type: 'idea',
+                              value: idea,
+                              date,
+                              title: idea.title,
+                              body: idea.body,
+                              tags: idea.tags,
+                              group:
+                                  view === 'archive'
+                                      ? `archive:${idea.solution ?? ''}`
+                                      : idea.pinned
+                                        ? 'evergreen'
+                                        : weekGroup(date),
+                          };
+                      })
+                : [];
+        const needle = query.trim().toLocaleLowerCase();
+        return [...globals, ...ideas, ...notes]
+            .filter(
+                (item) =>
+                    (!selectedTag ||
+                        item.tags.some((tag) => tag.toLocaleLowerCase() === selectedTag.toLocaleLowerCase())) &&
+                    (!needle ||
+                        `${item.title} ${item.body} ${item.tags.join(' ')}`.toLocaleLowerCase().includes(needle))
+            )
+            .sort(
+                (a, b) =>
+                    b.group.localeCompare(a.group) ||
+                    (a.type === 'global' ? 0 : 1) - (b.type === 'global' ? 0 : 1) ||
+                    b.date.localeCompare(a.date) ||
+                    b.value.updatedAt.localeCompare(a.value.updatedAt)
+            );
+    })();
+    useEffect(() => {
+        if (view === 'tasks' || selected || readerClosed || datedItems.length === 0 || readerCoversList()) return;
+        const first = datedItems.find((item) => item.type === 'daily') ?? datedItems[0];
+        const timer = window.setTimeout(() => setSelected(first), 0);
+        return () => window.clearTimeout(timer);
+    }, [view, selected, readerClosed, datedItems]);
+    const groups = (() => {
+        const map = new Map<string, ListItem[]>();
+        for (const item of datedItems) map.set(item.group, [...(map.get(item.group) ?? []), item]);
+        if (view === 'archive') {
+            return [...map.entries()].sort(([a], [b]) =>
+                (solutionName(solutionsState.solutions, a.slice(8)) ?? 'Unassigned').localeCompare(
+                    solutionName(solutionsState.solutions, b.slice(8)) ?? 'Unassigned'
+                )
+            );
+        }
+        return [...map.entries()].sort(([a], [b]) =>
+            a === 'evergreen' ? -1 : b === 'evergreen' ? 1 : b.localeCompare(a)
+        );
+    })();
+    const visibleTasks = spaceTasks.filter(
+        (task) =>
+            (!hideCompleted || !task.completed) &&
+            (!query.trim() ||
+                `${task.title} ${task.body}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    );
+    useEffect(() => {
+        if (view !== 'tasks' || selected || readerClosed || visibleTasks.length === 0 || readerCoversList()) return;
+        const timer = window.setTimeout(() => setSelected({ type: 'task', value: visibleTasks[0] }), 0);
+        return () => window.clearTimeout(timer);
+    }, [view, selected, readerClosed, visibleTasks]);
+    const notice =
+        taskActionError ??
+        sync.notice ??
+        journal.notice ??
+        globalNotes.notice ??
+        comments.notice ??
+        tasks.notice ??
+        storageWarning;
+    const clearNotice = () => {
+        setTaskActionError(null);
+        sync.clearNotice();
+        journal.clearNotice();
+        globalNotes.clearNotice();
+        comments.clearNotice();
+        tasks.clearNotice();
+    };
+    const syncError =
+        sync.syncError ?? journal.syncError ?? globalNotes.syncError ?? comments.syncError ?? tasks.syncError;
+    const refreshAll = async () => {
+        if (refreshing) return;
+        setRefreshing(true);
+        try {
+            await Promise.all([
+                sync.refresh(),
+                journal.refresh(),
+                globalNotes.refresh(),
+                comments.refresh(),
+                tasks.refresh(),
+                solutionsState.refresh(),
+            ]);
+        } finally {
+            setRefreshing(false);
+        }
+    };
+    function newId(): string {
+        if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    const openNew = () => {
+        if (view === 'tasks') setEditingTask({ id: newId(), taskDate: localDateKey() });
+        else if (view === 'ideas' || view === 'archive') setEditingIdea(null);
+        else setEditingNote({ id: newId(), entryDate: localDateKey() });
+    };
+    const toggleTask = (task: ServerTask) => {
+        const completed = !task.completed;
+        let body: string;
+        try {
+            body = setAllMarkdownTasks(task.body, completed);
+        } catch (error) {
+            setTaskActionError(
+                error instanceof Error
+                    ? `Could not update task steps: ${error.message}`
+                    : 'Could not update task steps.'
+            );
+            return;
+        }
+        setTaskActionError(null);
+        if (body !== task.body) {
+            const error = tasks.save({
+                id: task.id,
+                taskDate: task.taskDate,
+                category: task.category,
+                title: task.title,
+                body,
+            });
+            if (error) return;
+        }
+        if (tasks.complete(task, completed)) return;
+        setSelected((current) =>
+            current?.type === 'task' && current.value.id === task.id
+                ? { type: 'task', value: { ...current.value, body, completed } }
+                : current
+        );
+    };
+    const currentTask = tasks.tasks.find((task) => task.id === editingTask?.id);
+    const currentNote = editingNote && activeEntries.find((entry) => entry.id === editingNote.id);
+    const currentGlobal = editingNote && globalNotes.notes.find((note) => note.id === editingNote.id);
+    const initialKind: NoteKind = currentGlobal
+        ? 'global'
+        : currentNote
+          ? kindOf(currentNote.category)
+          : view === 'global'
+            ? 'global'
+            : space;
+    const saveNote = (input: NoteSaveInput) => {
+        if (!editingNote) return 'This note is no longer available.';
+        const id = editingNote.id;
+        if (input.kind === 'global') {
+            const error = globalNotes.save({ id, title: input.title, body: input.body, tags: input.tags });
+            return error ?? (currentNote ? journal.remove(id, currentNote.entryDate) : null);
+        }
+        const error = journal.save({
+            id,
+            entryDate: input.entryDate,
+            title: input.title,
+            body: input.body,
+            tags: input.tags,
+            category: input.kind === 'home' ? 'home' : 'work',
+        });
+        return error ?? (currentGlobal ? globalNotes.remove(id) : null);
+    };
+    const saveIdea = (input: IdeaInput) => {
+        const now = new Date().toISOString();
+        const current = editingIdea ? sync.ideas.find((idea) => idea.id === editingIdea.id) : undefined;
+        return current
+            ? sync.update({ ...current, ...input, updatedAt: now })
+            : sync.create({
+                  id: newId(),
+                  ...input,
+                  createdAt: now,
+                  updatedAt: now,
+                  pinned: false,
+                  archived: false,
+              });
+    };
+    const updateIdea = (idea: Idea, update: Partial<Pick<Idea, 'pinned' | 'archived' | 'body'>>) =>
+        sync.update({ ...idea, ...update, updatedAt: new Date().toISOString() });
+    const deleteSelected = () => {
+        if (!selected) return;
+        const error =
+            selected.type === 'daily'
+                ? journal.remove(selected.value.id, selected.value.entryDate)
+                : selected.type === 'global'
+                  ? globalNotes.remove(selected.value.id)
+                  : selected.type === 'idea'
+                    ? sync.remove(selected.value.id)
+                    : tasks.remove(selected.value);
+        if (error) return;
+        setSelected(null);
+        setReaderClosed(true);
+        setMaximized(false);
+    };
+    const styles = {
+        '--wb-reader-width': `${readerWidth}px`,
+        '--wb-col-date': `${columns.date}px`,
+        '--wb-col-title': `${columns.title}px`,
+        '--wb-col-tags': `${columns.tags}px`,
+        '--wb-rail-width': `${railWidth}px`,
+    } as CSSProperties;
+    return (
+        <div className="wb-shell" style={styles}>
+            {railOpen && (
+                <button
+                    className="wb-rail-backdrop"
+                    type="button"
+                    aria-label="Close navigation"
+                    onClick={() => setRailOpen(false)}
+                />
+            )}
+            <aside className="wb-rail" data-open={railOpen || undefined} aria-label="Workbench navigation">
+                <div className="wb-brand-row">
+                    <div className="wb-brand">
+                        <img src={THEME_ICONS[resolvedTheme]} alt="" />
+                        <span>The Workbench</span>
+                    </div>
+                    <SelectField
+                        ariaLabel="Space"
+                        className="wb-space-select"
+                        icon={space === 'home' ? House : Briefcase}
+                        minPanelWidth={120}
+                        value={space}
+                        options={[
+                            { value: 'home', label: 'Home', icon: House },
+                            { value: 'work', label: 'Work', icon: Briefcase },
+                        ]}
+                        onChange={(value) => {
+                            if (value !== 'home' && value !== 'work') return;
+                            if (value === space) return;
+                            setSpace(value);
+                            setSelected(null);
+                            setReaderClosed(false);
+                            setMaximized(false);
+                            setConfirmingReaderDeleteId(null);
+                            setSelectedTag(null);
+                            setGroupOverrides({});
+                            if (value === 'work' && (view === 'ideas' || view === 'archive' || view === 'pinned'))
+                                chooseView('everything');
+                        }}
+                    />
+                </div>
+                <nav className="wb-rail-nav">
+                    <RailItem
+                        label="Everything"
+                        count={
+                            activeEntries.length +
+                            globalNotes.notes.length +
+                            (space === 'home' ? activeIdeas.length : 0)
+                        }
+                        active={view === 'everything'}
+                        icon={<Folder size={14} />}
+                        onClick={() => chooseView('everything')}
+                    />
+                    <RailItem
+                        label="Daily Notes"
+                        count={activeEntries.length}
+                        active={view === 'daily'}
+                        icon={<FileText size={14} />}
+                        onClick={() => chooseView('daily')}
+                    />
+                    <RailItem
+                        label="Tasks"
+                        count={spaceTasks.filter((task) => !hideCompleted || !task.completed).length}
+                        active={view === 'tasks'}
+                        icon={<ListTodo size={14} />}
+                        onClick={() => chooseView('tasks')}
+                    />
+                    <RailItem
+                        label="Global"
+                        count={globalNotes.notes.length}
+                        active={view === 'global'}
+                        icon={<Globe size={14} />}
+                        onClick={() => chooseView('global')}
+                    />
+                    {space === 'home' && (
+                        <RailItem
+                            label="Pinned"
+                            count={activeIdeas.filter((idea) => idea.pinned).length}
+                            active={view === 'pinned'}
+                            icon={<Pin size={14} />}
+                            onClick={() => chooseView('pinned')}
+                        />
+                    )}
+                    <div role="separator" className="wb-rail-divider" />
+                    {space === 'home' && <div className="wb-rail-section">Solutions</div>}
+                    {space === 'home' &&
+                        solutionGroups.map((sol) => (
+                            <RailItem
+                                key={sol.id}
+                                label={sol.name}
+                                count={sol.count}
+                                active={view === 'ideas' && selectedSolution === sol.id}
+                                dot="wb-dot-idea"
+                                indent
+                                onClick={() => chooseView('ideas', sol.id)}
+                            />
+                        ))}
+                    <div className="wb-rail-section">Tags</div>
+                    <div className="wb-tag-cloud">
+                        {tags.map((tag) => (
+                            <button
+                                key={tag}
+                                type="button"
+                                className="wb-mini-tag"
+                                aria-pressed={selectedTag === tag}
+                                onClick={() => {
+                                    setSelectedTag((current) => (current === tag ? null : tag));
+                                    setGroupOverrides({});
+                                    if (route !== '/notes') navigate('/notes');
+                                    setRailOpen(false);
+                                }}
+                            >
+                                {tag}
+                            </button>
+                        ))}
+                    </div>
+                    {space === 'home' && (
+                        <>
+                            <div role="separator" className="wb-rail-divider" />
+                            <RailItem
+                                label="Archived"
+                                count={archivedIdeas.length}
+                                active={view === 'archive'}
+                                icon={<Archive size={14} />}
+                                onClick={() => chooseView('archive')}
+                            />
+                        </>
+                    )}
+                </nav>
+                <div className="wb-rail-footer">
+                    {space === 'home' && (
+                        <button
+                            className="wb-icon-button"
+                            type="button"
+                            aria-label="Manage solutions"
+                            data-tooltip="Manage solutions"
+                            data-tooltip-pos="top-left"
+                            onClick={() => setManagingSolutions(true)}
+                        >
+                            <Boxes size={15} />
+                        </button>
+                    )}
+                    <div className="wb-brand-tools">
+                        <SyncBadge
+                            status={worstStatus(
+                                sync.status,
+                                journal.status,
+                                globalNotes.status,
+                                comments.status,
+                                tasks.status
+                            )}
+                            waiting={
+                                sync.waiting + journal.waiting + globalNotes.waiting + comments.waiting + tasks.waiting
+                            }
+                            detail={syncError}
+                            onRetry={refreshing ? undefined : () => void refreshAll()}
+                        />
+                        <button
+                            className="wb-icon-button"
+                            type="button"
+                            aria-label="Refresh all"
+                            data-tooltip="Refresh all"
+                            data-tooltip-pos="top"
+                            disabled={refreshing}
+                            data-refreshing={refreshing || undefined}
+                            onClick={() => void refreshAll()}
+                        >
+                            <RefreshCw size={15} />
+                        </button>
+                        <ThemeMenu />
+                    </div>
+                </div>
+            </aside>
+            <ResizeHandle
+                side="rail"
+                value={railWidth}
+                min={160}
+                max={() => 340}
+                reset={212}
+                onChange={setRailWidth}
+                label="Resize left rail"
+            />
+            <main className="wb-workspace">
+                <header className="wb-topbar">
+                    <div className="wb-topbar-left">
+                        <button
+                            className="wb-mobile-menu wb-icon-button"
+                            type="button"
+                            aria-label="Open navigation"
+                            onClick={() => setRailOpen(true)}
+                        >
+                            <Menu size={18} />
+                        </button>
+                        <span className="wb-view-title">{title}</span>
+                        {selectedTag && (
+                            <button
+                                className="wb-active-tag"
+                                type="button"
+                                onClick={() => {
+                                    setSelectedTag(null);
+                                    setGroupOverrides({});
+                                }}
+                            >
+                                {selectedTag} <X size={11} />
+                            </button>
+                        )}
+                        <span className="wb-view-count">
+                            {view === 'tasks' ? visibleTasks.length : datedItems.length}
+                        </span>
+                    </div>
+                    <div className="wb-topbar-right">
+                        {(view === 'tasks' || view === 'ideas') && (
+                            <button
+                                className="wb-text-button"
+                                type="button"
+                                onClick={() =>
+                                    view === 'tasks'
+                                        ? setHideCompleted((current) => !current)
+                                        : (() => {
+                                              if (
+                                                  !hideDoneIdeas &&
+                                                  selected?.type === 'idea' &&
+                                                  selected.value.status === 'done'
+                                              ) {
+                                                  setSelected(null);
+                                                  setReaderClosed(false);
+                                              }
+                                              setHideDoneIdeas((current) => !current);
+                                          })()
+                                }
+                            >
+                                {(view === 'tasks' ? hideCompleted : hideDoneIdeas)
+                                    ? (view === 'tasks' ? doneTaskCount : doneIdeaCount) > 0
+                                        ? `Show ${view === 'tasks' ? doneTaskCount : doneIdeaCount} done`
+                                        : 'Show done'
+                                    : 'Hide done'}
+                            </button>
+                        )}
+                        <label className="wb-search">
+                            <Search size={14} />
+                            <span className="sr-only">Search {title}</span>
+                            <input
+                                type="search"
+                                value={query}
+                                placeholder="Search"
+                                onChange={(event) => {
+                                    setQuery(event.target.value);
+                                    setGroupOverrides({});
+                                }}
+                            />
+                        </label>
+                        <button className="wb-primary-button" type="button" onClick={openNew}>
+                            <Plus size={15} /> New
+                        </button>
+                    </div>
+                </header>
+                {notice && (
+                    <div className="wb-notice" role="alert">
+                        <span>{notice}</span>
+                        <button type="button" aria-label="Dismiss notice" onClick={clearNotice}>
+                            <X size={16} />
+                        </button>
+                    </div>
+                )}
+                <div className="wb-list" ref={listRef}>
+                    {view === 'tasks' ? (
+                        <TaskList
+                            tasks={visibleTasks}
+                            hiddenCompleted={hideCompleted}
+                            doneCount={doneTaskCount}
+                            selectedId={selected?.type === 'task' ? selected.value.id : null}
+                            onShowCompleted={() => setHideCompleted(false)}
+                            searchActive={Boolean(query.trim())}
+                            groupOverrides={groupOverrides}
+                            setGroupOverrides={setGroupOverrides}
+                            onToggle={toggleTask}
+                            onSelect={(task) => {
+                                setSelected({ type: 'task', value: task });
+                                setReaderClosed(false);
+                            }}
+                        />
+                    ) : (
+                        <>
+                            <div className="wb-column-header" role="row">
+                                <div>
+                                    <span className="sr-only">Date</span>
+                                    <ColumnHandle
+                                        name="date"
+                                        value={columns.date}
+                                        min={88}
+                                        max={150}
+                                        onChange={(date) => setColumns((current) => ({ ...current, date }))}
+                                    />
+                                </div>
+                                <div>
+                                    <span className="sr-only">Title</span>
+                                    <ColumnHandle
+                                        name="title"
+                                        value={columns.title}
+                                        min={140}
+                                        max={480}
+                                        onChange={(title) => setColumns((current) => ({ ...current, title }))}
+                                    />
+                                </div>
+                                <div>
+                                    <span className="sr-only">Preview</span>
+                                    <ColumnHandle
+                                        name="tags"
+                                        value={columns.tags}
+                                        min={90}
+                                        max={360}
+                                        onChange={(tags) => setColumns((current) => ({ ...current, tags }))}
+                                    />
+                                </div>
+                                <div>
+                                    <span className="sr-only">{view === 'archive' ? 'Tags' : 'Solution / Tag'}</span>
+                                </div>
+                            </div>
+                            {(() => {
+                                const weekGroups = groups.filter(([key]) => key.startsWith('week:'));
+                                const firstWeekGroup = weekGroups[0]?.[0];
+                                const months = [...new Set(weekGroups.map(([key]) => key.slice(5, 12)))];
+                                const expandMatches = Boolean(query.trim() || selectedTag);
+                                const renderGroup = ([group, items]: [string, ListItem[]]) => {
+                                    const isWeek = group.startsWith('week:');
+                                    const isPriorWeek = isWeek && group !== firstWeekGroup;
+                                    const expanded =
+                                        groupOverrides[group] ??
+                                        (expandMatches || (view !== 'archive' && !isPriorWeek));
+                                    const label =
+                                        view === 'archive'
+                                            ? (solutionName(solutionsState.solutions, group.slice(8)) ?? 'Unassigned')
+                                            : weekLabel(isWeek ? group.slice(13) : group);
+                                    const siblings = isWeek
+                                        ? weekGroups
+                                        : groups.filter(([key]) => !key.startsWith('week:'));
+                                    return (
+                                        <section
+                                            key={group}
+                                            className={
+                                                isWeek
+                                                    ? 'wb-week-group'
+                                                    : group === 'evergreen'
+                                                      ? 'wb-evergreen-group'
+                                                      : undefined
+                                            }
+                                            aria-label={label}
+                                        >
+                                            <button
+                                                type="button"
+                                                className={`wb-group-header${isWeek ? ' wb-week-header' : ''}`}
+                                                aria-expanded={expanded}
+                                                onClick={() =>
+                                                    setGroupOverrides((current) =>
+                                                        expanded
+                                                            ? { ...current, [group]: false }
+                                                            : {
+                                                                  ...current,
+                                                                  ...Object.fromEntries(
+                                                                      siblings.map(([key]) => [key, false])
+                                                                  ),
+                                                                  ...(!isWeek && view !== 'archive'
+                                                                      ? Object.fromEntries(
+                                                                            months.map((month) => [
+                                                                                `month:${month}`,
+                                                                                false,
+                                                                            ])
+                                                                        )
+                                                                      : {}),
+                                                                  [group]: true,
+                                                              }
+                                                    )
+                                                }
+                                            >
+                                                <span className="wb-group-label">
+                                                    {expanded ? (
+                                                        <ChevronDown size={13} aria-hidden="true" />
+                                                    ) : (
+                                                        <ChevronRight size={13} aria-hidden="true" />
+                                                    )}
+                                                    <span>{label}</span>
+                                                </span>
+                                                <span>{items.length}</span>
+                                            </button>
+                                            {expanded &&
+                                                items.map((item, index) => {
+                                                    const next = items[index + 1];
+                                                    const selectedRow =
+                                                        selected?.type === item.type &&
+                                                        selected.value.id === item.value.id;
+                                                    const solution =
+                                                        item.type === 'idea' &&
+                                                        view !== 'archive' &&
+                                                        !(view === 'ideas' && selectedSolution)
+                                                            ? solutionName(
+                                                                  solutionsState.solutions,
+                                                                  item.value.solution
+                                                              )
+                                                            : null;
+                                                    const badges = [
+                                                        ...(solution ? [{ label: solution, isSolution: true }] : []),
+                                                        ...item.tags.map((tag) => ({ label: tag, isSolution: false })),
+                                                    ].slice(0, 3);
+                                                    return (
+                                                        <button
+                                                            key={`${item.type}-${item.value.id}`}
+                                                            className="wb-list-row"
+                                                            data-day-end={!next || next.date !== item.date || undefined}
+                                                            data-selected={selectedRow || undefined}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setSelected(item);
+                                                                setReaderClosed(false);
+                                                            }}
+                                                        >
+                                                            <span className="wb-cell-date">
+                                                                {item.type === 'global' ? (
+                                                                    <Globe size={12} aria-label="Global" />
+                                                                ) : item.type === 'idea' && item.value.pinned ? (
+                                                                    <Pin size={12} aria-label="Pinned" />
+                                                                ) : item.date ? (
+                                                                    shortDate(item.date)
+                                                                ) : null}
+                                                            </span>
+                                                            <span className="wb-cell-title">
+                                                                <i className={`wb-dot ${dotClass(item)}`} />
+                                                                <span>{item.title}</span>
+                                                            </span>
+                                                            <span className="wb-cell-preview">
+                                                                {previewText(item.body) || '—'}
+                                                            </span>
+                                                            <span className="wb-cell-badges">
+                                                                {badges.map((badge) => (
+                                                                    <span
+                                                                        className={
+                                                                            badge.isSolution
+                                                                                ? 'pill-meta idea'
+                                                                                : 'pill-meta'
+                                                                        }
+                                                                        key={`${badge.isSolution ? 'solution' : 'tag'}-${badge.label}`}
+                                                                    >
+                                                                        {badge.label}
+                                                                    </span>
+                                                                ))}
+                                                            </span>
+                                                        </button>
+                                                    );
+                                                })}
+                                        </section>
+                                    );
+                                };
+                                return (
+                                    <>
+                                        {groups.filter(([key]) => !key.startsWith('week:')).map(renderGroup)}
+                                        {months.map((month) => {
+                                            const monthGroups = weekGroups.filter(
+                                                ([key]) => key.slice(5, 12) === month
+                                            );
+                                            const key = `month:${month}`;
+                                            const expanded =
+                                                groupOverrides[key] ??
+                                                (expandMatches || month === localDateKey().slice(0, 7));
+                                            const label = monthLabel(month);
+                                            return (
+                                                <section key={key} aria-label={label}>
+                                                    <button
+                                                        type="button"
+                                                        className="wb-group-header wb-month-header"
+                                                        aria-expanded={expanded}
+                                                        onClick={() =>
+                                                            setGroupOverrides((current) =>
+                                                                expanded
+                                                                    ? { ...current, [key]: false }
+                                                                    : {
+                                                                          ...current,
+                                                                          evergreen: false,
+                                                                          ...Object.fromEntries(
+                                                                              months.map((value) => [
+                                                                                  `month:${value}`,
+                                                                                  false,
+                                                                              ])
+                                                                          ),
+                                                                          [key]: true,
+                                                                      }
+                                                            )
+                                                        }
+                                                    >
+                                                        <span className="wb-group-label">
+                                                            {expanded ? (
+                                                                <ChevronDown size={13} aria-hidden="true" />
+                                                            ) : (
+                                                                <ChevronRight size={13} aria-hidden="true" />
+                                                            )}
+                                                            <span>{label}</span>
+                                                        </span>
+                                                        <span>
+                                                            {monthGroups.reduce(
+                                                                (total, [, items]) => total + items.length,
+                                                                0
+                                                            )}
+                                                        </span>
+                                                    </button>
+                                                    {expanded && monthGroups.map(renderGroup)}
+                                                </section>
+                                            );
+                                        })}
+                                    </>
+                                );
+                            })()}
+                            {groups.length === 0 && (
+                                <EmptyState
+                                    text={
+                                        query.trim()
+                                            ? 'No entries match this search.'
+                                            : selectedTag
+                                              ? 'No entries match this filter.'
+                                              : `No entries in ${title}.`
+                                    }
+                                />
+                            )}
+                        </>
+                    )}
+                </div>
+            </main>
+            {selected && !readerClosed && !maximized && (
+                <ResizeHandle
+                    side="reader"
+                    value={readerWidth}
+                    min={320}
+                    max={() => Math.max(320, innerWidth - 520)}
+                    reset={500}
+                    onChange={setReaderWidth}
+                    label="Resize reading pane"
+                />
+            )}
+            {selected && !readerClosed && (
+                <aside
+                    ref={readerRef}
+                    className="wb-reader"
+                    data-maximized={maximized || undefined}
+                    aria-label={selected.type === 'task' ? 'Task reader' : 'Entry reader'}
+                >
+                    <header className="wb-reader-header">
+                        <div className="wb-reader-meta">
+                            <button
+                                className="wb-reader-back wb-icon-button"
+                                type="button"
+                                aria-label="Back to list"
+                                onClick={() => {
+                                    setReaderClosed(true);
+                                    setMaximized(false);
+                                }}
+                            >
+                                <X size={17} />
+                            </button>
+                            <span className={`wb-dot ${dotClass(selected)}`} />
+                            <span>{getSelectedCategory(selected, solutionsState.solutions)}</span>
+                            {selected.type !== 'global' && (
+                                <>
+                                    <span>·</span>
+                                    <span>
+                                        {selected.type === 'daily'
+                                            ? formatEntryDate(selected.value.entryDate)
+                                            : selected.type === 'task'
+                                              ? formatEntryDate(selected.value.taskDate)
+                                              : formatEntryDate(localDateKey(new Date(selected.value.updatedAt)))}
+                                    </span>
+                                </>
+                            )}
+                        </div>
+                        <div className="wb-reader-actions">
+                            <button
+                                className="wb-icon-button"
+                                type="button"
+                                aria-label="Edit"
+                                data-tooltip="Edit"
+                                data-tooltip-pos="bottom"
+                                onClick={() =>
+                                    selected.type === 'idea'
+                                        ? setEditingIdea(selected.value)
+                                        : selected.type === 'task'
+                                          ? setEditingTask({
+                                                id: selected.value.id,
+                                                taskDate: selected.value.taskDate,
+                                            })
+                                          : setEditingNote({
+                                                id: selected.value.id,
+                                                entryDate:
+                                                    selected.type === 'daily'
+                                                        ? selected.value.entryDate
+                                                        : localDateKey(),
+                                            })
+                                }
+                            >
+                                <Pencil size={15} />
+                            </button>
+                            {selected.type === 'idea' && (
+                                <>
+                                    <button
+                                        className="wb-icon-button"
+                                        type="button"
+                                        aria-label={selected.value.pinned ? 'Unpin' : 'Pin'}
+                                        data-tooltip={selected.value.pinned ? 'Unpin' : 'Pin'}
+                                        data-tooltip-pos="bottom"
+                                        onClick={() => updateIdea(selected.value, { pinned: !selected.value.pinned })}
+                                    >
+                                        {selected.value.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                                    </button>
+                                </>
+                            )}
+                            <div
+                                className="wb-reader-menu"
+                                onBlur={(event) => {
+                                    if (!event.currentTarget.contains(event.relatedTarget)) {
+                                        setReaderMenuOpen(false);
+                                        setConfirmingReaderDeleteId(null);
+                                    }
+                                }}
+                                onKeyDown={(event) => {
+                                    if (event.key === 'Escape') {
+                                        setReaderMenuOpen(false);
+                                        setConfirmingReaderDeleteId(null);
+                                        event.currentTarget
+                                            .querySelector<HTMLButtonElement>('.wb-reader-menu-trigger')
+                                            ?.focus();
+                                    }
+                                }}
+                            >
+                                <button
+                                    className="wb-icon-button wb-reader-menu-trigger"
+                                    type="button"
+                                    aria-label="More actions"
+                                    aria-expanded={readerMenuOpen}
+                                    data-tooltip="More actions"
+                                    data-tooltip-pos="bottom"
+                                    onClick={() => {
+                                        setReaderMenuOpen((current) => !current);
+                                        setConfirmingReaderDeleteId(null);
+                                    }}
+                                >
+                                    <Ellipsis size={17} />
+                                </button>
+                                {readerMenuOpen && (
+                                    <div className="wb-reader-menu-panel" aria-label="Reader actions">
+                                        {selected.type === 'idea' && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        updateIdea(selected.value, {
+                                                            archived: !selected.value.archived,
+                                                        });
+                                                        setReaderMenuOpen(false);
+                                                    }}
+                                                >
+                                                    {selected.value.archived ? (
+                                                        <ArchiveRestore size={15} />
+                                                    ) : (
+                                                        <Archive size={15} />
+                                                    )}
+                                                    {selected.value.archived ? 'Restore' : 'Archive'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setDuplicateSource(selected.value);
+                                                        setEditingIdea(null);
+                                                        setReaderMenuOpen(false);
+                                                    }}
+                                                >
+                                                    <Copy size={15} /> Duplicate
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditingTask({
+                                                            id: newId(),
+                                                            taskDate: localDateKey(),
+                                                            initialTitle: selected.value.title,
+                                                            initialBody: selected.value.body,
+                                                        });
+                                                        setReaderMenuOpen(false);
+                                                        navigate('/tasks');
+                                                    }}
+                                                >
+                                                    <ListTodo size={15} /> Create task
+                                                </button>
+                                            </>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (confirmingReaderDeleteId !== selected.value.id) {
+                                                    setConfirmingReaderDeleteId(selected.value.id);
+                                                    return;
+                                                }
+                                                setReaderMenuOpen(false);
+                                                deleteSelected();
+                                            }}
+                                        >
+                                            <Trash2 size={15} />
+                                            {confirmingReaderDeleteId === selected.value.id
+                                                ? 'Confirm delete'
+                                                : 'Delete'}
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                            <button
+                                className="wb-icon-button wb-maximize"
+                                type="button"
+                                aria-label={maximized ? 'Restore reader' : 'Maximize reader'}
+                                data-tooltip={maximized ? 'Restore reader' : 'Maximize reader'}
+                                data-tooltip-pos="bottom-right"
+                                onClick={() => setMaximized((current) => !current)}
+                            >
+                                {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                            </button>
+                            <button
+                                className="wb-icon-button wb-reader-close"
+                                type="button"
+                                aria-label="Close reader"
+                                data-tooltip="Close reader"
+                                data-tooltip-pos="bottom-right"
+                                onClick={() => {
+                                    setReaderClosed(true);
+                                    setMaximized(false);
+                                }}
+                            >
+                                <X size={17} />
+                            </button>
+                        </div>
+                    </header>
+                    <div className={`wb-reader-body ${selected.type === 'task' ? 'wb-reader-task' : 'wb-reader-note'}`}>
+                        {selected.type === 'task' ? (
+                            <>
+                                <h2>{selected.value.title}</h2>
+                                <dl className="wb-task-fields">
+                                    <div className="wb-task-field">
+                                        <dt>Status</dt>
+                                        <dd>
+                                            <span
+                                                className="wb-task-status"
+                                                data-status={selected.value.completed ? 'completed' : undefined}
+                                            >
+                                                {selected.value.completed
+                                                    ? 'Done'
+                                                    : checklistProgress.checked > 0
+                                                      ? 'In progress'
+                                                      : 'Open'}
+                                            </span>
+                                        </dd>
+                                    </div>
+                                    <div className="wb-task-field wb-task-details">
+                                        <dt>
+                                            <span className="wb-task-details-label">Details</span>
+                                            <span className="wb-task-steps-label">Steps</span>
+                                            {checklistProgress.total > 0 && (
+                                                <span className="wb-task-steps-count">
+                                                    {checklistProgress.checked} of {checklistProgress.total}
+                                                </span>
+                                            )}
+                                        </dt>
+                                        <dd ref={taskDetailsRef}>
+                                            {checklistProgress.total > 0 && (
+                                                <div
+                                                    className="wb-task-progress"
+                                                    role="progressbar"
+                                                    aria-label="Steps done"
+                                                    aria-valuemin={0}
+                                                    aria-valuemax={checklistProgress.total}
+                                                    aria-valuenow={checklistProgress.checked}
+                                                >
+                                                    <i
+                                                        style={{
+                                                            width: `${(checklistProgress.checked / checklistProgress.total) * 100}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                            )}
+                                            <MarkdownNoteBody
+                                                body={selected.value.body || 'No details yet.'}
+                                                className="idea-body markdown-body"
+                                                onBodyChange={(body, completed) => {
+                                                    const task = selected.value;
+                                                    const error = tasks.save({
+                                                        id: task.id,
+                                                        taskDate: task.taskDate,
+                                                        category: task.category,
+                                                        title: task.title,
+                                                        body,
+                                                    });
+                                                    if (error) return;
+                                                    if (completed !== task.completed && tasks.complete(task, completed))
+                                                        return;
+                                                    setSelected({ type: 'task', value: { ...task, body, completed } });
+                                                }}
+                                            />
+                                        </dd>
+                                    </div>
+                                </dl>
+                            </>
+                        ) : selected.type === 'idea' ? (
+                            <>
+                                <h2>{selected.value.title}</h2>
+                                {selected.value.tags.length > 0 && (
+                                    <div className="wb-reader-pills">
+                                        {selected.value.tags.map((tag) => (
+                                            <span className="pill-meta" key={tag}>
+                                                {tag}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                                <dl className="wb-task-fields wb-idea-fields">
+                                    <div className="wb-task-field">
+                                        <dt>Status</dt>
+                                        <dd>
+                                            {selected.value.status === 'in-progress'
+                                                ? 'In progress'
+                                                : selected.value.status === 'n/a'
+                                                  ? 'N/A'
+                                                  : selected.value.status === 'done'
+                                                    ? 'Done'
+                                                    : 'Open'}
+                                        </dd>
+                                    </div>
+                                    <div className="wb-task-field">
+                                        <dt>Priority</dt>
+                                        <dd>
+                                            {selected.value.priority.charAt(0).toUpperCase() +
+                                                selected.value.priority.slice(1)}
+                                        </dd>
+                                    </div>
+                                </dl>
+                                <MarkdownNoteBody
+                                    body={selected.value.body || 'No details yet.'}
+                                    className="idea-body markdown-body"
+                                    onBodyChange={(body) => updateIdea(selected.value, { body })}
+                                />
+                            </>
+                        ) : (
+                            <NoteReader
+                                key={`${selected.type}-${selected.value.id}`}
+                                selected={selected}
+                                journal={journal}
+                                globalNotes={globalNotes}
+                                comments={comments}
+                            />
+                        )}
+                    </div>
+                </aside>
+            )}{' '}
+            {editingNote && (
+                <NoteDialog
+                    key={editingNote.id}
+                    entryDate={currentNote?.entryDate ?? editingNote.entryDate}
+                    note={
+                        currentNote
+                            ? {
+                                  title: currentNote.title,
+                                  body: currentNote.body,
+                                  tags: currentNote.tags,
+                                  kind: kindOf(currentNote.category),
+                              }
+                            : currentGlobal
+                              ? {
+                                    title: currentGlobal.title,
+                                    body: currentGlobal.body,
+                                    tags: currentGlobal.tags,
+                                    kind: 'global',
+                                }
+                              : undefined
+                    }
+                    initialKind={initialKind}
+                    fixedKind
+                    onClose={() => setEditingNote(undefined)}
+                    onSave={saveNote}
+                    onDelete={() =>
+                        currentGlobal
+                            ? globalNotes.remove(editingNote.id)
+                            : journal.remove(editingNote.id, currentNote?.entryDate ?? editingNote.entryDate)
+                    }
+                    onDraftProtectionChange={onDraftProtectionChange}
+                />
+            )}
+            {editingIdea !== undefined && (
+                <IdeaDialog
+                    key={editingIdea?.id ?? duplicateSource?.id ?? 'new'}
+                    idea={editingIdea}
+                    duplicateSource={duplicateSource}
+                    solutions={solutionsState.solutions}
+                    defaultSolution={
+                        view === 'ideas' && selectedSolution && selectedSolution !== '__none__'
+                            ? selectedSolution
+                            : null
+                    }
+                    onClose={() => {
+                        setEditingIdea(undefined);
+                        setDuplicateSource(null);
+                    }}
+                    onSave={saveIdea}
+                    onDelete={sync.remove}
+                    onDraftProtectionChange={onDraftProtectionChange}
+                />
+            )}
+            {editingTask && (
+                <TaskDialog
+                    key={editingTask.id}
+                    target={editingTask}
+                    task={currentTask}
+                    category={currentTask?.category ?? space}
+                    fixedCategory
+                    onSave={(value: TaskInput) => tasks.save(value)}
+                    onDelete={() => (currentTask ? tasks.remove(currentTask) : 'This task is no longer available.')}
+                    onClose={() => setEditingTask(undefined)}
+                    onDraftProtectionChange={onDraftProtectionChange}
+                />
+            )}
+            {managingSolutions && (
+                <SolutionsDialog
+                    solutions={solutionsState.solutions}
+                    onToggle={solutionsState.setDisabled}
+                    onClose={() => setManagingSolutions(false)}
+                />
+            )}
+        </div>
+    );
+}
+
+function RailItem({
+    label,
+    count,
+    active,
+    icon,
+    dot,
+    indent,
+    onClick,
+}: {
+    label: string;
+    count?: number;
+    active: boolean;
+    icon?: ReactNode;
+    dot?: string;
+    indent?: boolean | 2;
+    onClick: () => void;
+}) {
+    const indentClass = indent === 2 ? ' wb-rail-item-indent-2' : indent ? ' wb-rail-item-indent' : '';
+    return (
+        <button
+            className={`wb-rail-item${indentClass}`}
+            type="button"
+            aria-current={active ? 'page' : undefined}
+            onClick={onClick}
+        >
+            <span>
+                {icon}
+                {dot && <i className={`wb-dot ${dot}`} />}
+                <span>{label}</span>
+            </span>
+            {count ? <span className="wb-rail-count">{count}</span> : null}
+        </button>
+    );
+}
+function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
+    return (
+        <div className="wb-empty">
+            <p>{text}</p>
+            {action}
+        </div>
+    );
+}
+function TaskSteps({ body }: { body: string }) {
+    const { checked, total } = useMemo(() => countMarkdownTasks(body), [body]);
+    if (total === 0) return null;
+    return (
+        <span className="pill-meta wb-task-steps" aria-label={`${checked} of ${total} steps done`}>
+            {checked} of {total}
+        </span>
+    );
+}
+function TaskList({
+    tasks,
+    hiddenCompleted,
+    doneCount,
+    searchActive,
+    groupOverrides,
+    setGroupOverrides,
+    selectedId,
+    onShowCompleted,
+    onToggle,
+    onSelect,
+}: {
+    tasks: ServerTask[];
+    hiddenCompleted: boolean;
+    doneCount: number;
+    searchActive: boolean;
+    groupOverrides: Record<string, boolean>;
+    setGroupOverrides: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+    selectedId: string | null;
+    onShowCompleted: () => void;
+    onToggle: (task: ServerTask) => void;
+    onSelect: (task: ServerTask) => void;
+}) {
+    if (tasks.length === 0)
+        return (
+            <EmptyState
+                text={
+                    searchActive
+                        ? 'No tasks match this search.'
+                        : hiddenCompleted && doneCount > 0
+                          ? 'All caught up.'
+                          : 'No tasks here.'
+                }
+                action={
+                    !searchActive &&
+                    hiddenCompleted &&
+                    doneCount > 0 && (
+                        <button className="wb-text-button" type="button" onClick={onShowCompleted}>
+                            Show {doneCount} done
+                        </button>
+                    )
+                }
+            />
+        );
+    const grouped = new Map<string, ServerTask[]>();
+    for (const task of [...tasks].sort((a, b) => b.taskDate.localeCompare(a.taskDate))) {
+        const key = weekGroup(task.taskDate);
+        grouped.set(key, [...(grouped.get(key) ?? []), task]);
+    }
+    const weeks = [...grouped.entries()];
+    const months = [...new Set(weeks.map(([key]) => key.slice(5, 12)))];
+    return (
+        <div className="wb-task-list">
+            {months.map((month) => {
+                const monthKey = `month:${month}`;
+                const monthWeeks = weeks.filter(([key]) => key.slice(5, 12) === month);
+                const expanded = groupOverrides[monthKey] ?? (searchActive || month === localDateKey().slice(0, 7));
+                const label = monthLabel(month);
+                return (
+                    <section key={monthKey} aria-label={label}>
+                        <button
+                            type="button"
+                            className="wb-group-header wb-month-header"
+                            aria-expanded={expanded}
+                            onClick={() =>
+                                setGroupOverrides((current) =>
+                                    expanded
+                                        ? { ...current, [monthKey]: false }
+                                        : {
+                                              ...current,
+                                              ...Object.fromEntries(months.map((value) => [`month:${value}`, false])),
+                                              [monthKey]: true,
+                                          }
+                                )
+                            }
+                        >
+                            <span className="wb-group-label">
+                                {expanded ? (
+                                    <ChevronDown size={13} aria-hidden="true" />
+                                ) : (
+                                    <ChevronRight size={13} aria-hidden="true" />
+                                )}
+                                <span>{label}</span>
+                            </span>
+                            <span>{monthWeeks.reduce((total, [, items]) => total + items.length, 0)}</span>
+                        </button>
+                        {expanded &&
+                            monthWeeks.map(([key, items]) => {
+                                const weekExpanded = groupOverrides[key] ?? (searchActive || key === weeks[0][0]);
+                                const label = weekLabel(key.slice(13));
+                                return (
+                                    <section key={key} className="wb-week-group" aria-label={label}>
+                                        <button
+                                            type="button"
+                                            className="wb-group-header wb-week-header"
+                                            aria-expanded={weekExpanded}
+                                            onClick={() =>
+                                                setGroupOverrides((current) =>
+                                                    weekExpanded
+                                                        ? { ...current, [key]: false }
+                                                        : {
+                                                              ...current,
+                                                              ...Object.fromEntries(
+                                                                  weeks.map(([week]) => [week, false])
+                                                              ),
+                                                              [key]: true,
+                                                          }
+                                                )
+                                            }
+                                        >
+                                            <span className="wb-group-label">
+                                                {weekExpanded ? (
+                                                    <ChevronDown size={13} aria-hidden="true" />
+                                                ) : (
+                                                    <ChevronRight size={13} aria-hidden="true" />
+                                                )}
+                                                <span>{label}</span>
+                                            </span>
+                                            <span>{items.length}</span>
+                                        </button>
+                                        {weekExpanded &&
+                                            items.map((task) => (
+                                                <div
+                                                    className="wb-task-row"
+                                                    data-completed={task.completed || undefined}
+                                                    data-selected={task.id === selectedId || undefined}
+                                                    key={task.id}
+                                                >
+                                                    <span className="wb-cell-date">{shortDate(task.taskDate)}</span>
+                                                    <button
+                                                        className="wb-task-check"
+                                                        type="button"
+                                                        aria-label={
+                                                            task.completed
+                                                                ? `Mark ${task.title} incomplete`
+                                                                : `Complete ${task.title}`
+                                                        }
+                                                        aria-pressed={task.completed}
+                                                        onClick={() => onToggle(task)}
+                                                    >
+                                                        {task.completed && <Check size={13} />}
+                                                    </button>
+                                                    <button
+                                                        className="wb-task-content"
+                                                        type="button"
+                                                        aria-pressed={task.id === selectedId}
+                                                        onClick={() => onSelect(task)}
+                                                    >
+                                                        <span className="wb-task-title">
+                                                            <i
+                                                                className={`wb-dot ${dotClass({ type: 'task', value: task })}`}
+                                                                aria-hidden="true"
+                                                            />
+                                                            <strong>{task.title}</strong>
+                                                        </span>
+                                                        <span className="wb-cell-preview">
+                                                            {previewText(firstUncheckedMarkdownTask(task.body))}
+                                                        </span>
+                                                        <span className="wb-cell-badges">
+                                                            <TaskSteps body={task.body} />
+                                                        </span>
+                                                    </button>
+                                                </div>
+                                            ))}
+                                    </section>
+                                );
+                            })}
+                    </section>
+                );
+            })}
+        </div>
+    );
+}

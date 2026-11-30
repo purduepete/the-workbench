@@ -190,7 +190,7 @@ function MarkdownListItem({
     node?: HastLike;
     className?: string;
     body: string;
-    onBodyChange?: (body: string) => void;
+    onBodyChange?: (body: string, checklistComplete: boolean) => void;
     children?: ReactNode;
 }) {
     if (!className?.split(' ').includes('task-list-item')) return <li className={className}>{children}</li>;
@@ -220,7 +220,12 @@ function MarkdownListItem({
                 onChange={(event) => {
                     if (!editable || offset === undefined) return;
                     const next = setMarkdownTask(body, offset, event.target.checked);
-                    if (next !== null && next !== body) onBodyChange?.(next);
+                    if (next !== null && next !== body) {
+                        const container = event.currentTarget.closest('.markdown-body');
+                        if (!container) throw new Error('Checklist is outside its Markdown body.');
+                        const boxes = container.querySelectorAll<HTMLInputElement>('.markdown-task-checkbox');
+                        onBodyChange?.(next, Array.from(boxes).every((item) => item.checked));
+                    }
                 }}
             />
             <Text className="markdown-task-text">{own}</Text>
@@ -239,7 +244,7 @@ export function MarkdownNoteBody({
     body: string;
     className?: string;
     /** When given, task-list checkboxes are clickable and report the updated Markdown. */
-    onBodyChange?: (body: string) => void;
+    onBodyChange?: (body: string, checklistComplete: boolean) => void;
     /** Expands or collapses every section when its `seq` changes. */
     sectionCommand?: SectionCommand | null;
     /** Renders each `## ` section through this, for example to add a commentary rail. */
@@ -253,6 +258,23 @@ export function MarkdownNoteBody({
                         remarkPlugins={[remarkGfm, remarkBreaks, remarkNoteSections]}
                         urlTransform={allowedMarkdownUrl}
                         components={{
+                            p: ({ children }) => {
+                                const parts = Children.toArray(children).filter(
+                                    (part) => typeof part !== 'string' || part.trim()
+                                );
+                                const label = parts.length === 1 && isValidElement(parts[0]) && parts[0].type === 'strong';
+                                const labelPrefix =
+                                    parts.length > 1 &&
+                                    isValidElement(parts[0]) &&
+                                    parts[0].type === 'strong' &&
+                                    isValidElement(parts[1]) &&
+                                    parts[1].type === 'br';
+                                return (
+                                    <p className={label ? 'markdown-label' : labelPrefix ? 'markdown-label-prefix' : undefined}>
+                                        {children}
+                                    </p>
+                                );
+                            },
                             li: ({ node, className: itemClass, children }) => (
                                 <MarkdownListItem
                                     node={node}

@@ -14,11 +14,14 @@ import {
 import type { TasksState } from './tasksSync';
 import type { SyncStatus } from './useIdeasSync';
 import { syncFetch } from './syncFetch';
+import { uuid } from './uuid';
 
 export function useTasksSync() {
     const [initial] = useState(readTasksState);
     const [state, setState] = useState(initial.state);
     const [notice, setNotice] = useState(initial.error);
+    // Connection and server failures; shown as sync status rather than a banner.
+    const [syncError, setSyncError] = useState<string | null>(null);
     const [phase, setPhase] = useState<'idle' | 'syncing' | 'offline' | 'paused'>(() =>
         navigator.onLine ? 'idle' : 'offline'
     );
@@ -98,11 +101,14 @@ export function useTasksSync() {
                 setReady(true);
             } while (again.current || stateRef.current.outbox.length);
             setPhase('idle');
+            setSyncError(null);
             retryNeeded.current = false;
         } catch (error) {
             retryNeeded.current = true;
             setPhase(navigator.onLine ? 'paused' : 'offline');
-            setNotice(error instanceof Error ? error.message : 'Task sync failed. Your changes remain on this device.');
+            setSyncError(
+                error instanceof Error ? error.message : 'Task sync failed. Your changes remain on this device.'
+            );
         } finally {
             running.current = false;
         }
@@ -174,23 +180,24 @@ export function useTasksSync() {
         waiting,
         status,
         notice,
+        syncError,
         refreshing: phase === 'syncing',
         refresh: sync,
         clearNotice: () => setNotice(null),
         save: (value: { id: string; taskDate: string; category: TaskCategory; title: string; body: string }) =>
-            change({ kind: 'save', mutationId: crypto.randomUUID(), ...value, updatedAt: new Date().toISOString() }),
+            change({ kind: 'save', mutationId: uuid(), ...value, updatedAt: new Date().toISOString() }),
         complete: (task: ServerTask, completed: boolean) =>
             change({
                 kind: 'complete',
-                mutationId: crypto.randomUUID(),
+                mutationId: uuid(),
                 id: task.id,
                 taskDate: task.taskDate,
                 completed,
                 updatedAt: new Date().toISOString(),
             }),
         remove: (task: ServerTask) =>
-            change({ kind: 'delete', mutationId: crypto.randomUUID(), id: task.id, taskDate: task.taskDate }),
+            change({ kind: 'delete', mutationId: uuid(), id: task.id, taskDate: task.taskDate }),
         reorder: (taskDate: string, category: TaskCategory, orderedIds: string[]) =>
-            change({ kind: 'reorder', mutationId: crypto.randomUUID(), taskDate, category, orderedIds }),
+            change({ kind: 'reorder', mutationId: uuid(), taskDate, category, orderedIds }),
     };
 }

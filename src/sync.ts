@@ -16,7 +16,7 @@ export interface SyncState {
 
 export const emptySyncState = (): SyncState => ({ server: [], outbox: [] });
 
-const uuid = () => globalThis.crypto.randomUUID();
+import { uuid } from './uuid';
 
 export const fieldsOf = (idea: Idea): IdeaFields => ({
     title: idea.title,

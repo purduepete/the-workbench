@@ -51,7 +51,7 @@ import { DialogCloseButton } from './DialogClose';
 import { useSearchHighlight } from './searchHighlight';
 
 /** A note as the editor sees it, whichever kind it is. */
-interface EditableNote {
+export interface EditableNote {
     title: string;
     body: string;
     tags: string[];
@@ -67,7 +67,7 @@ export interface NoteSaveInput {
     entryDate: string;
 }
 
-interface NoteDialogProps {
+export interface NoteDialogProps {
     /** The date a Home or Work note gets; a Global note has none. */
     entryDate: string;
     note: EditableNote | undefined;
@@ -76,6 +76,7 @@ interface NoteDialogProps {
     onSave: (note: NoteSaveInput) => string | null;
     onDelete: () => string | null;
     onDraftProtectionChange: (protectedDraft: boolean) => void;
+    fixedKind?: boolean;
 }
 
 const titleLimit = Math.min(journalLimits.title, globalNoteLimits.title);
@@ -86,7 +87,7 @@ const noteKindOptions = [
 ];
 
 /** Edits one note. Home and Work notes belong to a day; switching to Global removes the date. */
-function NoteDialog({
+export function NoteDialog({
     entryDate: initialEntryDate,
     note,
     initialKind,
@@ -94,6 +95,7 @@ function NoteDialog({
     onSave,
     onDelete,
     onDraftProtectionChange,
+    fixedKind = false,
 }: NoteDialogProps) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const editorSize = useEditorSize();
@@ -223,17 +225,19 @@ function NoteDialog({
                     defaultValue={note?.title ?? ''}
                 />
                 <div className="editor-chips">
-                    <SelectField
-                        ariaLabel="Section"
-                        icon={Layers}
-                        className="chip-select"
-                        value={kind}
-                        options={noteKindOptions}
-                        onChange={(value) => {
-                            setKind(value as NoteKind);
-                            setFormError(null);
-                        }}
-                    />
+                    {!fixedKind && (
+                        <SelectField
+                            ariaLabel="Section"
+                            icon={Layers}
+                            className="chip-select"
+                            value={kind}
+                            options={noteKindOptions}
+                            onChange={(value) => {
+                                setKind(value as NoteKind);
+                                setFormError(null);
+                            }}
+                        />
+                    )}
                     {kind !== 'global' && (
                         <DateField
                             label="Date"
@@ -318,7 +322,7 @@ export interface NotesPageProps {
 const SECTIONS_COLLAPSED: SectionCommand = { expanded: false, seq: 0 };
 
 /** Two-option rounded pill that expands or collapses every section of one daily note. */
-function SectionsPill({
+export function SectionsPill({
     label,
     expanded,
     onChange,
@@ -343,6 +347,8 @@ function SectionsPill({
                 type="button"
                 className="segment-button"
                 aria-label={expandLabel}
+                data-tooltip={expandLabel}
+                data-tooltip-pos="bottom-right"
                 aria-pressed={expanded}
                 aria-controls={controlsId}
                 aria-expanded={controlsId ? expanded : undefined}
@@ -354,6 +360,8 @@ function SectionsPill({
                 type="button"
                 className="segment-button"
                 aria-label={collapseLabel}
+                data-tooltip={collapseLabel}
+                data-tooltip-pos="bottom-right"
                 aria-pressed={!expanded}
                 aria-controls={controlsId}
                 aria-expanded={controlsId ? expanded : undefined}
@@ -377,7 +385,14 @@ export function NotesPage({
 }: NotesPageProps) {
     const { storageWarning: themeStorageWarning } = useTheme();
     const [filterNotice, setFilterNotice] = useState<string | null>(null);
-    const notice = journal.notice ?? globalNotes.notice ?? comments.notice ?? filterNotice;
+    const notice =
+        journal.notice ??
+        globalNotes.notice ??
+        comments.notice ??
+        journal.syncError ??
+        globalNotes.syncError ??
+        comments.syncError ??
+        filterNotice;
     const clearNotice = () => {
         journal.clearNotice();
         globalNotes.clearNotice();
