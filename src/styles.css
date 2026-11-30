@@ -1681,6 +1681,15 @@ div.markdown-task-text {
     background: var(--input);
 }
 
+/* Local uploads keep their shape: at most 320x240, never enlarged past their own size. */
+.local-image-thumbnail img {
+    width: auto;
+    height: auto;
+    max-width: 320px;
+    max-height: 240px;
+    border-radius: 6px;
+}
+
 /* Full image viewer: the picture fits the viewport without scrolling. */
 /* Sits 10px below the sticky top bar (--viewer-top is measured on open) and fits the rest of the viewport. */
 .dialog-backdrop.image-viewer {
@@ -1929,7 +1938,7 @@ div.markdown-task-text {
 
 .markdown-editor-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 128px) auto auto;
+    grid-template-columns: minmax(0, 128px) auto auto auto;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -3354,6 +3363,7 @@ div.markdown-task-text {
 }
 
 .markdown-editor-toolbar > .markdown-add-section,
+.markdown-editor-toolbar > .markdown-add-image,
 .markdown-editor-toolbar > .image-link-editor > .secondary-button {
     height: 28px;
     min-height: 28px;
@@ -3365,6 +3375,7 @@ div.markdown-task-text {
 
 @media (max-width: 540px) {
     .markdown-editor-toolbar > .markdown-add-section,
+    .markdown-editor-toolbar > .markdown-add-image,
     .markdown-editor-toolbar > .image-link-editor > .secondary-button {
         width: 28px;
         padding: 0;
@@ -5022,6 +5033,7 @@ div.markdown-task-text {
 }
 
 .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section,
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-image,
 .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button,
 .entry-dialog .markdown-editor-compact .markdown-help-trigger {
     display: inline-grid;
@@ -5038,6 +5050,7 @@ div.markdown-task-text {
 }
 
 .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section:hover,
+.entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-image:hover,
 .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button:hover,
 .entry-dialog .markdown-editor-compact .markdown-help-trigger:hover {
     color: var(--text);
@@ -5660,6 +5673,7 @@ div.markdown-task-text {
 @media (pointer: coarse) {
     .entry-actions .icon-button,
     .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section,
+    .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-image,
     .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button,
     .entry-dialog .markdown-editor-compact .markdown-help-trigger {
         width: 40px;

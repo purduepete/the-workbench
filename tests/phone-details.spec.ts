@@ -57,20 +57,23 @@ for (const [route, opener] of [
                 const row = node.getBoundingClientRect();
                 const mode = node.querySelector('.markdown-mode')!.getBoundingClientRect();
                 const section = node.querySelector('.markdown-add-section')!.getBoundingClientRect();
+                const addImage = node.querySelector('.markdown-add-image')!.getBoundingClientRect();
                 const image = node.querySelector('.image-link-editor > button')!.getBoundingClientRect();
                 return {
                     left: mode.left - row.left,
                     right: row.right - image.right,
-                    tops: [mode.top, section.top, image.top],
-                    gaps: [section.left - mode.right, image.left - section.right],
+                    tops: [mode.top, section.top, addImage.top, image.top],
+                    gaps: [section.left - mode.right, addImage.left - section.right, image.left - addImage.right],
                 };
             });
             expect(geometry.left).toBeCloseTo(0, 0);
             expect(geometry.right).toBeCloseTo(0, 0);
             expect(geometry.tops[1]).toBeCloseTo(geometry.tops[0], 0);
             expect(geometry.tops[2]).toBeCloseTo(geometry.tops[0], 0);
+            expect(geometry.tops[3]).toBeCloseTo(geometry.tops[0], 0);
             expect(geometry.gaps[0]).toBeGreaterThanOrEqual(8);
             expect(geometry.gaps[0]).toBeCloseTo(geometry.gaps[1], 0);
+            expect(geometry.gaps[0]).toBeCloseTo(geometry.gaps[2], 0);
             expect(await toolbar.locator('.editor-action-full').first().isVisible()).toBe(!phone);
         }
 

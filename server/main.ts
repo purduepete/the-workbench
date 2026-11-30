@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import { createApp } from './app.js';
@@ -46,6 +47,11 @@ const csp = [
 ].join('; ');
 let pool: pg.Pool | null = null;
 let store: IdeasStore;
+// Memory runs get a fresh folder per process so end-to-end tests never share or leave images behind.
+const imageDirectory =
+    process.env.IMAGE_DIRECTORY ??
+    (backend === 'memory' ? mkdtempSync(resolve(tmpdir(), 'workbench-images-')) : resolve('data', 'images'));
+mkdirSync(imageDirectory, { recursive: true });
 if (backend === 'postgresql') {
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000, max: 4 });
     pool.on('error', (error) => console.error('Idle PostgreSQL connection error:', error.message));
@@ -62,6 +68,7 @@ const app = createApp({
     staticDirectory: resolve('dist'),
     contentSecurityPolicy: csp,
     oneDrive,
+    imageDirectory,
 });
 const server = app.listen(port, '127.0.0.1', () => console.warn(`The Workbench listening on loopback port ${port}`));
 let stopping = false;
@@ -76,6 +83,8 @@ async function stop() {
     deadline.unref();
     server.close(async () => {
         await pool?.end();
+        if (backend === 'memory' && !process.env.IMAGE_DIRECTORY)
+            rmSync(imageDirectory, { recursive: true, force: true });
         clearTimeout(deadline);
         process.exitCode = 0;
     });

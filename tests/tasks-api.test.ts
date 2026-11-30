@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.js';
 import { MemoryIdeasStore } from '../server/store.js';
@@ -70,7 +71,9 @@ beforeAll(async () => {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
     origin = `http://127.0.0.1:${address.port}`;
-    server.on('request', (req, res) => createApp({ store, allowedOrigins: [origin] })(req, res));
+    server.on('request', (req, res) =>
+        createApp({ store, allowedOrigins: [origin], imageDirectory: tmpdir() })(req, res)
+    );
 });
 beforeEach(() => {
     store = new MemoryIdeasStore();

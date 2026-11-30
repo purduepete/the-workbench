@@ -18,6 +18,7 @@ import { taskMutationSchema, taskQuerySchema } from '../shared/tasks.js';
 import type { SolutionSource } from './solutions.js';
 import type { IdeasStore } from './store.js';
 import type { OneDriveConfig } from '../shared/oneDrive.js';
+import { createImageRoutes } from './images.js';
 
 export function createApp(options: {
     store: IdeasStore;
@@ -26,6 +27,7 @@ export function createApp(options: {
     staticDirectory?: string;
     contentSecurityPolicy?: string;
     oneDrive?: OneDriveConfig | null;
+    imageDirectory: string;
 }) {
     const app = express();
     app.disable('x-powered-by');
@@ -61,6 +63,8 @@ export function createApp(options: {
     app.use('/api/journal/mutations', express.json({ limit: '1mb' }));
     app.use('/api/global-notes/mutations', express.json({ limit: '1mb' }));
     app.use('/api/tasks/mutations', express.json({ limit: '1mb' }));
+    // Base64 inflates a 10 MiB image by a third, so uploads need more room than the 64kb default.
+    app.post('/api/images', express.json({ limit: '15mb' }));
     app.use(express.json({ limit: '64kb' }));
     app.get('/api/health', async (_req, res) => {
         try {
@@ -221,6 +225,7 @@ export function createApp(options: {
         });
         res.status(204).end();
     });
+    app.use('/api/images', createImageRoutes(options.imageDirectory));
     app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }));
     if (options.staticDirectory) {
         const staticDirectory = options.staticDirectory;

@@ -17,10 +17,11 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import type { Root, RootContent } from 'mdast';
 import type { Plugin } from 'unified';
-import { ArrowRight, ChevronDown, Ellipsis, Info, Plus } from 'lucide-react';
-import { ImageLinkEditor } from './ImageLinks';
+import { ArrowRight, ChevronDown, Ellipsis, ImagePlus, Info, Plus } from 'lucide-react';
+import { LocalImageThumbnail } from './LocalImageThumbnail';
 import { OneDriveThumbnail } from './OneDriveThumbnail';
-import { oneDriveImageUrl } from './oneDriveLinks';
+import { imageLinkMarkdown, oneDriveImageUrl } from './oneDriveLinks';
+import { localImageAccept, localImageFiles, localImageUrl, uploadImage } from './localImages';
 import { setMarkdownTask } from './markdownTasks';
 import { continueMarkdownList, indentMarkdown, markdownIndentDepth } from './markdownIndent';
 import { cleanPastedList, linkFromPaste } from './markdownPaste';
@@ -72,7 +73,8 @@ export const remarkNoteSections: Plugin<[], Root> = () => (tree) => {
     tree.children = children;
 };
 
-function allowedMarkdownUrl(url: string, key: string): string {
+export function allowedMarkdownUrl(url: string, key: string): string {
+    if (localImageUrl(url)) return url;
     const match = /^([a-z][a-z\d+.-]*):/i.exec(url.trim());
     if (!match) return '';
     const protocol = `${match[1].toLowerCase()}:`;
@@ -296,17 +298,13 @@ export function MarkdownNoteBody({
                             ),
                             a: ({ href, children }) => {
                                 const safeHref = allowedMarkdownUrl(href ?? '', 'href');
+                                const label =
+                                    typeof children === 'string' ? children : Children.toArray(children).join('');
+                                if (localImageUrl(safeHref)) {
+                                    return <LocalImageThumbnail href={safeHref} label={label} />;
+                                }
                                 if (oneDriveImageUrl(safeHref)) {
-                                    return (
-                                        <OneDriveThumbnail
-                                            href={safeHref}
-                                            label={
-                                                typeof children === 'string'
-                                                    ? children
-                                                    : Children.toArray(children).join('')
-                                            }
-                                        />
-                                    );
+                                    return <OneDriveThumbnail href={safeHref} label={label} />;
                                 }
                                 return safeHref ? (
                                     <a href={safeHref} target="_blank" rel="noopener noreferrer">
@@ -577,6 +575,9 @@ export function MarkdownNoteEditor({
     const [mode, setMode] = useState<'edit' | 'preview'>('edit');
     const [previewBody, setPreviewBody] = useState(defaultValue);
     const [sectionError, setSectionError] = useState('');
+    const [uploading, setUploading] = useState(false);
+    const imageInput = useRef<HTMLInputElement>(null);
+    const uploadController = useRef<AbortController | null>(null);
     const [indentDepth, setIndentDepth] = useState(() => markdownIndentDepth(defaultValue, 0));
     const leaveOnTab = useRef(false);
     const labelId = useId();
@@ -584,6 +585,8 @@ export function MarkdownNoteEditor({
     const style = { '--segment-index': mode === 'edit' ? 0 : 1 } as CSSProperties & {
         '--segment-index': number;
     };
+
+    useEffect(() => () => uploadController.current?.abort(), []);
 
     const showPreview = () => {
         setPreviewBody(bodyRef.current?.value ?? '');
@@ -605,6 +608,46 @@ export function MarkdownNoteEditor({
         setSectionError('');
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
         textarea.focus();
+    };
+
+    const insertImageLink = (label: string, url: string) => {
+        const textarea = bodyRef.current;
+        if (!textarea) throw new Error('The text editor is unavailable. Close and reopen this editor.');
+        textarea.focus();
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        const prefix = start > 0 && textarea.value[start - 1] !== '\n' ? '\n' : '';
+        const suffix = end < textarea.value.length && textarea.value[end] === '\n' ? '' : '\n';
+        const insertion = `${prefix}${imageLinkMarkdown(label, url)}${suffix}`;
+        if (textarea.value.length - (end - start) + insertion.length > maxLength) {
+            throw new Error('Remove some text before adding an image.');
+        }
+        textarea.setSelectionRange(start, end);
+        // execCommand keeps the insert in the browser's undo history; setRangeText is the fallback.
+        if (!document.execCommand('insertText', false, insertion)) {
+            textarea.setRangeText(insertion, start, end, 'end');
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    };
+
+    const addImages = async (files: File[]) => {
+        uploadController.current?.abort();
+        const controller = new AbortController();
+        uploadController.current = controller;
+        setUploading(true);
+        setSectionError('');
+        try {
+            for (const file of files) {
+                const image = await uploadImage(file, controller.signal);
+                if (controller.signal.aborted) return;
+                insertImageLink(image.name.replace(/\.[^.]+$/, ''), image.url);
+            }
+        } catch (error) {
+            if (!controller.signal.aborted)
+                setSectionError(error instanceof Error ? error.message : 'The image could not be uploaded.');
+        } finally {
+            if (!controller.signal.aborted) setUploading(false);
+        }
     };
 
     return (
@@ -642,9 +685,34 @@ export function MarkdownNoteEditor({
                         <span className="editor-action-full">Add section</span>
                     </button>
                 )}
-                {mode === 'edit' && <ImageLinkEditor bodyRef={bodyRef} tooltip={compact} />}
+                {mode === 'edit' && (
+                    <button
+                        type="button"
+                        className="secondary-button markdown-add-image"
+                        aria-label="Add image"
+                        data-tooltip={compact ? 'Add image' : undefined}
+                        disabled={uploading}
+                        onClick={() => imageInput.current?.click()}
+                    >
+                        <ImagePlus size={14} aria-hidden="true" />
+                        <span className="editor-action-full">Add image</span>
+                    </button>
+                )}
                 {compact && <MarkdownSyntaxHelp label={label} labelId={labelId} />}
             </div>
+            <input
+                ref={imageInput}
+                type="file"
+                accept={localImageAccept}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (file) void addImages([file]);
+                }}
+            />
             <textarea
                 ref={bodyRef}
                 id={`${labelId}-input`}
@@ -661,7 +729,23 @@ export function MarkdownNoteEditor({
                 onBlur={() => {
                     leaveOnTab.current = false;
                 }}
+                onDragOver={(event) => {
+                    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+                }}
+                onDrop={(event) => {
+                    if (!event.dataTransfer.types.includes('Files')) return;
+                    event.preventDefault();
+                    const images = localImageFiles(event.dataTransfer.files);
+                    if (images.length === 0) setSectionError('Choose a PNG, JPEG, GIF or WebP image.');
+                    else void addImages(images);
+                }}
                 onPaste={(event) => {
+                    const images = localImageFiles(event.clipboardData.files);
+                    if (images.length > 0) {
+                        event.preventDefault();
+                        void addImages(images);
+                        return;
+                    }
                     const pasted = event.clipboardData.getData('text/plain');
                     if (!pasted) return;
                     const textarea = event.currentTarget;
@@ -768,6 +852,11 @@ export function MarkdownNoteEditor({
             {sectionError && mode === 'edit' && (
                 <span className="field-hint" role="alert">
                     {sectionError}
+                </span>
+            )}
+            {uploading && mode === 'edit' && (
+                <span className="field-hint" role="status">
+                    Uploading image…
                 </span>
             )}
             {mode === 'preview' && (

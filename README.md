@@ -100,6 +100,17 @@ remain unchanged. Offline, expired access and unavailable previews show an
 explanation beside the original link. A pasted link must be accessible to the
 signed-in OneDrive account.
 
+### Local images
+
+The note editor also has an **Add image** button, accepts pasted or dropped image files,
+and works on iPhone with the camera and photo library. Images are PNG, JPEG, GIF or WebP
+up to 10 MiB, chosen by their file bytes rather than their extension or declared type.
+The server stores each one under a random name in `IMAGE_DIRECTORY` (the deployed
+`{data}\images` folder; memory runs use a temporary folder) and serves it from
+`/api/images/<file>`. Uploads need a connection. The app never removes stored files, so
+delete them from the folder by hand if you no longer need them. Local images show a
+320 x 240 maximum thumbnail that opens the full image in a new tab.
+
 ### Browse OneDrive setup
 
 The same editor can browse OneDrive using Microsoft's v8 file picker. Sign in to

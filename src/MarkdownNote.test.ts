@@ -2,7 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import type { Root } from 'mdast';
-import { remarkNoteSections } from './MarkdownNote';
+import { allowedMarkdownUrl, remarkNoteSections } from './MarkdownNote';
+
+describe('allowedMarkdownUrl', () => {
+    const image = '/api/images/3f2b8c1a-9d4e-4f6a-8b7c-1234567890ab.png';
+
+    it('keeps stored local images for links and image sources', () => {
+        expect(allowedMarkdownUrl(image, 'href')).toBe(image);
+        expect(allowedMarkdownUrl(image, 'src')).toBe(image);
+    });
+
+    it('still blocks other relative and unsafe URLs', () => {
+        expect(allowedMarkdownUrl('/api/images/..%2Fapp.ts', 'href')).toBe('');
+        expect(allowedMarkdownUrl('javascript:alert(1)', 'href')).toBe('');
+        expect(allowedMarkdownUrl('https://example.com/a.png', 'href')).toBe('https://example.com/a.png');
+    });
+});
 
 describe('remarkNoteSections', () => {
     it('groups level-two sections and keeps link definitions at the root', async () => {

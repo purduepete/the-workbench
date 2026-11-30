@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.js';
@@ -57,7 +58,9 @@ beforeAll(async () => {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
     origin = `http://127.0.0.1:${address.port}`;
-    server.on('request', (req, res) => createApp({ store, allowedOrigins: [origin], solutions })(req, res));
+    server.on('request', (req, res) =>
+        createApp({ store, allowedOrigins: [origin], solutions, imageDirectory: tmpdir() })(req, res)
+    );
 });
 
 beforeEach(() => {
@@ -658,7 +661,10 @@ describe('page routes', () => {
         const address = shell.address();
         if (!address || typeof address === 'string') throw new Error('Shell server did not bind.');
         const base = `http://127.0.0.1:${address.port}`;
-        shell.on('request', createApp({ store, allowedOrigins: [base], staticDirectory: directory }));
+        shell.on(
+            'request',
+            createApp({ store, allowedOrigins: [base], staticDirectory: directory, imageDirectory: directory })
+        );
         try {
             const notes = await fetch(`${base}/notes`);
             expect(notes.status).toBe(200);
