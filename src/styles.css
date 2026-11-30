@@ -5613,7 +5613,8 @@ div.markdown-task-text {
 
     .entry-side {
         max-height: 640px;
-        overflow: hidden;
+        overflow-x: hidden;
+        overflow-y: auto;
         padding: 4px max(16px, var(--safe-area-right)) 16px max(16px, var(--safe-area-left));
         border-left: 0;
         background: transparent;

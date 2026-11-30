@@ -78,7 +78,9 @@ type ListItem = EntrySelected & { date: string; title: string; body: string; tag
 
 function storedNumber(key: string, fallback: number, min: number, max: number) {
     try {
-        const value = Number(localStorage.getItem(key));
+        // Number(null) and Number('') are 0, so a missing or blank value must not reach the clamp.
+        const raw = localStorage.getItem(key);
+        const value = raw?.trim() ? Number(raw) : NaN;
         return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
     } catch {
         return fallback;
@@ -994,11 +996,8 @@ export function WorkbenchShell({
               : target.type === 'solution'
                 ? target.idea.id
                 : target.id;
-    // New entries share one draft slot per kind and space, so a lost new note can be restored the next time.
-    const draftKey = (target: EntryTarget) =>
-        target.mode === 'new'
-            ? `new:${target.type}:${target.type === 'note' && target.global ? 'global' : space}`
-            : `edit:${editingKey(target)}`;
+    // Edited entries keep one draft slot each. EntryDialog keys new entries by space.
+    const draftKey = (target: EntryTarget) => (target.mode === 'new' ? 'new' : `edit:${editingKey(target)}`);
     const entryDetails = (target: EntryTarget) => {
         if (target.mode === 'new') return undefined;
         if (target.type === 'solution') return { createdAt: target.idea.createdAt, updatedAt: target.idea.updatedAt };

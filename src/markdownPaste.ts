@@ -40,5 +40,5 @@ export function linkFromPaste(selected: string, pasted: string): string | null {
     const url = pasted.trim();
     if (!selected.trim() || selected.includes('\n') || !/^https?:\/\/\S+$/i.test(url)) return null;
     if (/^https?:\/\//i.test(selected.trim())) return null;
-    return `[${selected.replace(/[[\]]/g, '\\$&')}](${url.replace(/\(/g, '%28').replace(/\)/g, '%29')})`;
+    return `[${selected.replace(/[\\[\]]/g, '\\$&')}](${url.replace(/\(/g, '%28').replace(/\)/g, '%29')})`;
 }

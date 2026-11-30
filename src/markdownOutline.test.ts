@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { activeOutlineIndex, markdownOutline } from './markdownOutline';
+import { activeOutlineIndex, markdownOutline, plainHeadingText } from './markdownOutline';
 
 describe('Markdown outline', () => {
+    it('reads heading text as the page shows it', () => {
+        expect(plainHeadingText('**Bold** `code` [docs](https://x.test)')).toBe('Bold code docs');
+        expect(plainHeadingText('snake_case_name and _soft_')).toBe('snake_case_name and soft');
+    });
+
     it('lists headings and bold-only lines with their offsets, skipping code blocks', () => {
         const text = '## Plan\n**Driver**\n- **not** a heading\n```\n## code\n```\n# Done #';
         expect(markdownOutline(text)).toEqual([

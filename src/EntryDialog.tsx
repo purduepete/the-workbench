@@ -13,19 +13,20 @@ import {
     X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { globalNoteLimits, journalLimits } from '../shared/contracts';
+import { globalNoteLimits, journalLimits, limits as ideaLimits } from '../shared/contracts';
 import type { Solution } from '../shared/contracts';
 import { defaultPriority, statusForSolution } from '../shared/status';
 import { taskLimits } from '../shared/tasks';
 import type { ServerTask } from '../shared/tasks';
 import { DateField } from './CalendarDialog';
-import { parseTags } from './ideas';
+import { parseTags, tagProblem } from './ideas';
 import { priorityOptions, solutionOptions, statusOptions } from './IdeasPage';
 import type { IdeaInput } from './IdeasPage';
 import { noteHeading } from './journal';
 import { MarkdownNoteEditor } from './MarkdownNote';
 import { countMarkdownTasks } from './markdownTasks';
-import { activeOutlineIndex, markdownOutline } from './markdownOutline';
+import { activeOutlineIndex, markdownOutline, plainHeadingText } from './markdownOutline';
+import { isDraftCurrent } from './entryDraft';
 import type { NoteSaveInput } from './NotesPage';
 import { SelectField } from './SelectField';
 import type { TaskInput } from './TasksPage';
@@ -65,7 +66,10 @@ export interface EntryDialogProps {
     space: 'home' | 'work';
     /** Tags already used anywhere, offered as suggestions while typing. */
     knownTags: string[];
-    /** Identifies this entry's locally kept draft, so unsaved text can be restored after a reload or accidental close. */
+    /**
+     * Identifies this entry's locally kept draft, so unsaved text can be restored after a reload or accidental close.
+     * New entries share one slot per space instead; their draft records the chosen type.
+     */
     draftKey: string;
     /** When the saved entry was created and last edited; absent for new entries. */
     details?: { createdAt?: string; updatedAt?: string };
@@ -79,10 +83,11 @@ export interface EntryDialogProps {
 }
 
 const noteTitleLimit = Math.min(journalLimits.title, globalNoteLimits.title);
-const limits: Record<EntryType, { title: number; body: number; tags: number }> = {
-    note: { title: noteTitleLimit, body: journalLimits.body, tags: 2000 },
-    task: { title: taskLimits.title, body: taskLimits.body, tags: 2000 },
-    solution: { title: 100, body: 5000, tags: 300 },
+// Tasks have no tags; their tag field is hidden and never saved, so it takes the note caps.
+const limits: Record<EntryType, { title: number; body: number; tags: number; tagLength: number }> = {
+    note: { title: noteTitleLimit, body: journalLimits.body, tags: journalLimits.tags, tagLength: journalLimits.tag },
+    task: { title: taskLimits.title, body: taskLimits.body, tags: journalLimits.tags, tagLength: journalLimits.tag },
+    solution: { title: ideaLimits.title, body: ideaLimits.body, tags: ideaLimits.tags, tagLength: ideaLimits.tag },
 };
 const typeLabels: Record<EntryType, string> = { note: 'Note', task: 'Task', solution: 'Solution' };
 type TypeChoice = EntryType | 'global';
@@ -96,6 +101,10 @@ interface Draft {
     body: string;
     tags: string;
     savedAt: string;
+    /** The type chosen when a new entry's draft was kept; Restore brings it back. */
+    kind?: TypeChoice;
+    /** The entry's server updatedAt when editing began; a different value now means the draft is stale. */
+    base?: string;
 }
 const readDraft = (key: string): Draft | null => {
     try {
@@ -112,7 +121,17 @@ const readDraft = (key: string): Draft | null => {
             typeof value.tags === 'string' &&
             typeof value.savedAt === 'string'
         )
-            return { title: value.title, body: value.body, tags: value.tags, savedAt: value.savedAt };
+            return {
+                title: value.title,
+                body: value.body,
+                tags: value.tags,
+                savedAt: value.savedAt,
+                base: 'base' in value && typeof value.base === 'string' ? value.base : undefined,
+                kind:
+                    'kind' in value && typeof value.kind === 'string' && value.kind in choiceLabels
+                        ? (value.kind as TypeChoice)
+                        : undefined,
+            };
     } catch {
         // An unreadable draft is ignored.
     }
@@ -274,6 +293,8 @@ export function EntryDialog({
                 : ['note', 'task', 'global']
             : null;
     const choice: TypeChoice = type === 'note' && global ? 'global' : type;
+    // The draft timer reads the type when it fires, so a restore or type change isn't saved with a stale type.
+    const choiceRef = useRef(choice);
     // Notes open on the body, as before; tasks and solutions need a title first.
     const [focusBody] = useState(target.type === 'note');
     const [date, setDate] = useState(initial.date);
@@ -339,18 +360,27 @@ export function EntryDialog({
     const dismissal = useEditorDismissal(dialogRef, prefilled, onDraftProtectionChange);
     const [formDirty, setFormDirty] = useState(false);
     const [bodyText, setBodyText] = useState(initial.body);
-    const steps = countMarkdownTasks(bodyText);
+    const steps = useMemo(() => countMarkdownTasks(bodyText), [bodyText]);
     const outline = useMemo(() => markdownOutline(bodyText), [bodyText]);
-    const [caret, setCaret] = useState(0);
+    // Stores the active outline index rather than the caret, so caret moves re-render only when the heading changes.
+    const [activeHeading, setActiveHeading] = useState(() => activeOutlineIndex(outline, 0));
+    const activeRef = useRef(activeHeading);
+    const setActive = (index: number) => {
+        activeRef.current = index;
+        setActiveHeading(index);
+    };
     useEffect(() => {
         const track = () => {
             const textarea = bodyRef.current;
-            if (textarea && document.activeElement === textarea) setCaret(textarea.selectionStart);
+            if (!textarea || document.activeElement !== textarea) return;
+            const next = activeOutlineIndex(outline, textarea.selectionStart);
+            if (next === activeRef.current) return;
+            activeRef.current = next;
+            setActiveHeading(next);
         };
         document.addEventListener('selectionchange', track);
         return () => document.removeEventListener('selectionchange', track);
-    }, []);
-    const activeHeading = activeOutlineIndex(outline, caret);
+    }, [outline]);
     const jumpTo = (index: number) => {
         const item = outline[index];
         const textarea = bodyRef.current;
@@ -358,38 +388,62 @@ export function EntryDialog({
         if (textarea.hidden) {
             // Preview: scroll to the rendered heading with the same text (the nth one, for repeated names).
             const preview = textarea.parentElement?.querySelector('.markdown-editor-preview');
-            const repeat = outline.slice(0, index).filter((other) => other.text === item.text).length;
-            const target = [...(preview?.querySelectorAll('h1, h2, h3, strong') ?? [])].filter(
-                (element) => element.textContent?.trim() === item.text
-            )[repeat];
+            const text = plainHeadingText(item.text);
+            const repeat = outline.slice(0, index).filter((other) => plainHeadingText(other.text) === text).length;
+            const matching = (selector: string) =>
+                [...(preview?.querySelectorAll(selector) ?? [])].filter(
+                    (element) => (element.textContent ?? '').replace(/\s+/g, ' ').trim() === text
+                );
+            // Real headings win; bold-only lines are rendered as strong text.
+            const target = matching('h1, h2, h3')[repeat] ?? matching('strong')[repeat];
             target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
             return;
         }
         const top = textOffsetTop(textarea, item.offset);
         textarea.focus({ preventScroll: true });
         textarea.setSelectionRange(item.offset, item.offset);
-        setCaret(item.offset);
+        setActive(activeOutlineIndex(outline, item.offset));
         if (textarea.scrollHeight > textarea.clientHeight) textarea.scrollTo({ top, behavior: 'smooth' });
         else textarea.scrollIntoView({ block: 'start', behavior: 'smooth' });
     };
-    const storageKey = `${DRAFT_PREFIX}${draftKey}`;
+    // All new entries in a space share one slot that stays fixed while the dialog is open; the draft records its type.
+    const slot = isNew ? `new:${space}` : draftKey;
+    const storageKey = `${DRAFT_PREFIX}${slot}`;
+    // While an offer is unanswered, new edits go to this slot so the offered draft stays as it was.
+    const pendingKey = `${storageKey}:pending`;
+    const promotePending = () => {
+        const pending = readDraft(pendingKey);
+        if (pending) writeDraft(storageKey, pending);
+        removeDraft(pendingKey);
+    };
     const [draftOffer, setDraftOffer] = useState<Draft | null>(() => {
+        // Edits made after an offer before a reload are newer than the offered draft, so they replace it.
+        promotePending();
         const draft = readDraft(storageKey);
-        return draft &&
-            (draft.title !== initial.title || draft.body !== initial.body || draft.tags !== initial.tags.join(', '))
+        if (!draft) return null;
+        if (!isDraftCurrent(draft.base, details?.updatedAt)) {
+            removeDraft(storageKey);
+            return null;
+        }
+        return draft.title !== initial.title || draft.body !== initial.body || draft.tags !== initial.tags.join(', ')
             ? draft
             : null;
     });
+    const offerOpen = useRef(draftOffer !== null);
+    const closeOffer = () => {
+        offerOpen.current = false;
+        setDraftOffer(null);
+    };
     const draftTimer = useRef<number | undefined>(undefined);
-    // An unanswered Restore/Dismiss offer keeps its draft: new edits aren't saved over it and closing leaves it.
+    // Save and Discard remove this entry's drafts, including an unanswered offer's.
     const clearDraft = () => {
         window.clearTimeout(draftTimer.current);
-        if (!draftOffer) removeDraft(storageKey);
+        removeDraft(storageKey);
+        removeDraft(pendingKey);
     };
     // Keeps a copy of the text a moment after each edit; only text is kept, the properties reset on restore.
     const scheduleDraft = () => {
         window.clearTimeout(draftTimer.current);
-        if (draftOffer) return;
         draftTimer.current = window.setTimeout(() => {
             const form = formRef.current;
             if (!form) return;
@@ -399,16 +453,38 @@ export function EntryDialog({
                 body: String(data.get('body') ?? ''),
                 tags: String(data.get('tags') ?? ''),
                 savedAt: new Date().toISOString(),
+                kind: choiceRef.current,
+                base: details?.updatedAt,
             };
+            const key = offerOpen.current ? pendingKey : storageKey;
             if (draft.title === initial.title && draft.body === initial.body && draft.tags === initial.tags.join(', '))
-                removeDraft(storageKey);
-            else writeDraft(storageKey, draft);
+                removeDraft(key);
+            else writeDraft(key, draft);
         }, 1500);
     };
     useEffect(() => () => window.clearTimeout(draftTimer.current), []);
+    // A type change alone is an edit worth keeping in the draft.
+    const firstChoice = useRef(true);
+    useEffect(() => {
+        choiceRef.current = choice;
+        if (firstChoice.current) {
+            firstChoice.current = false;
+            return;
+        }
+        if (formRef.current && formEdited(formRef.current)) scheduleDraft();
+        // Runs only when the type changes; scheduleDraft reads the current form when it fires.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [choice]);
     const restoreDraft = (draft: Draft) => {
         const form = formRef.current;
         if (!form) return;
+        closeOffer();
+        removeDraft(pendingKey);
+        // A new entry's draft brings back its type when this dialog offers that type.
+        if (draft.kind && choices?.includes(draft.kind)) {
+            setType(draft.kind === 'global' ? 'note' : draft.kind);
+            setGlobal(draft.kind === 'global');
+        }
         for (const [name, value] of [
             ['title', draft.title],
             ['body', draft.body],
@@ -419,7 +495,6 @@ export function EntryDialog({
         }
         setBodyText(draft.body);
         setFormDirty(formEdited(form));
-        setDraftOffer(null);
         bodyRef.current?.focus({ preventScroll: true });
     };
     // Unsaved work: edited text, a changed property, or a prefilled new entry such as a duplicate.
@@ -477,8 +552,15 @@ export function EntryDialog({
             bodyRef.current?.focus();
             return;
         }
+        // Parsed without a cap so every tag is counted; the server rejects the whole entry when a tag is too long.
+        const tags = parseTags(tagsText, Number.POSITIVE_INFINITY);
+        const tagError =
+            type === 'task' ? null : tagProblem(tags, { maxTags: limit.tags, maxTagLength: limit.tagLength });
+        if (tagError) {
+            setFormError(tagError);
+            return;
+        }
         if (type === 'note') {
-            const tags = parseTags(tagsText, journalLimits.tags);
             // A Global note may be only a title; a dated note needs details.
             const empty = global ? !body && !title : !body;
             if (empty) {
@@ -522,7 +604,7 @@ export function EntryDialog({
             );
             return;
         }
-        finish(onSaveSolution({ title, body, tags: parseTags(tagsText), solution, status, priority }));
+        finish(onSaveSolution({ title, body, tags, solution, status, priority }));
     };
 
     const heading = `${isNew ? 'New' : 'Edit'} ${typeLabels[type].toLowerCase()}`;
@@ -530,7 +612,8 @@ export function EntryDialog({
     const requestClose = () => {
         if (dismissal.isProtected()) setConfirmingClose(true);
         else {
-            clearDraft();
+            // Closing without changes leaves an unanswered offer's draft alone.
+            if (!offerOpen.current) clearDraft();
             onClose();
         }
     };
@@ -697,8 +780,10 @@ export function EntryDialog({
                                     type="button"
                                     className="entry-draft-dismiss"
                                     onClick={() => {
+                                        // The edits made since the offer become the draft; the offered one is dropped.
                                         removeDraft(storageKey);
-                                        setDraftOffer(null);
+                                        promotePending();
+                                        closeOffer();
                                     }}
                                 >
                                     Dismiss
@@ -809,7 +894,8 @@ export function EntryDialog({
                                 </span>
                                 <TagInput
                                     defaultValue={initial.tags.join(', ')}
-                                    maxLength={limit.tags}
+                                    maxTags={limit.tags}
+                                    maxTagLength={limit.tagLength}
                                     knownTags={knownTags}
                                 />
                             </div>
@@ -891,21 +977,24 @@ const setNativeValue = (input: HTMLInputElement, value: string) => {
  */
 function TagInput({
     defaultValue,
-    maxLength,
+    maxTags,
+    maxTagLength,
     knownTags,
 }: {
     defaultValue: string;
-    maxLength: number;
+    maxTags: number;
+    maxTagLength: number;
     knownTags: string[];
 }) {
     const inputRef = useRef<HTMLInputElement>(null);
     const valueRef = useRef<HTMLInputElement>(null);
     const writing = useRef(false);
     const listId = useId();
-    const [chips, setChips] = useState(() => parseTags(defaultValue));
+    const [chips, setChips] = useState(() => parseTags(defaultValue, maxTags));
     const [query, setQuery] = useState('');
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(0);
+    const [notice, setNotice] = useState('');
     const needle = query.trim().toLocaleLowerCase();
     const taken = new Set(chips.map((tag) => tag.toLocaleLowerCase()));
     const matches = needle
@@ -939,12 +1028,21 @@ function TagInput({
     };
     const add = (tags: string[], rest = '') => {
         let next = chips;
+        let refusal = '';
         for (const tag of tags.map((part) => part.trim()).filter(Boolean)) {
-            const candidate = parseTags([...next, tag].join(','));
-            if (candidate.join(', ').length > maxLength) break;
-            next = candidate;
+            if (tag.length > maxTagLength) {
+                refusal = `Tags can be up to ${maxTagLength} characters.`;
+                break;
+            }
+            if (next.some((known) => known.toLocaleLowerCase() === tag.toLocaleLowerCase())) continue;
+            if (next.length >= maxTags) {
+                refusal = 'Tag limit reached';
+                break;
+            }
+            next = parseTags([...next, tag].join(','), maxTags);
         }
         sync(next, rest);
+        setNotice(refusal);
         setOpen(false);
         setActive(0);
     };
@@ -1019,6 +1117,7 @@ function TagInput({
                     value={query}
                     onChange={(event) => {
                         const parts = event.currentTarget.value.split(',');
+                        setNotice('');
                         if (parts.length > 1) add(parts.slice(0, -1), parts[parts.length - 1].trimStart());
                         else {
                             sync(chips, parts[0]);
@@ -1033,6 +1132,9 @@ function TagInput({
                     }}
                 />
             </div>
+            <span className="field-hint" role="status">
+                {notice}
+            </span>
             <input
                 ref={valueRef}
                 type="text"
@@ -1044,7 +1146,7 @@ function TagInput({
                 onInput={(event) => {
                     // A restored draft writes this field directly; show its tags as chips.
                     if (writing.current) return;
-                    setChips(parseTags(event.currentTarget.value));
+                    setChips(parseTags(event.currentTarget.value, maxTags));
                     setQuery('');
                 }}
             />

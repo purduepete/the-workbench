@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterIdeas, formatIdeaTimestamp, parseTags } from './ideas';
+import { filterIdeas, formatIdeaTimestamp, parseTags, tagProblem } from './ideas';
 import type { Idea } from './types';
 
 const ideas: Idea[] = [
@@ -135,6 +135,13 @@ describe('idea helpers', () => {
     it('deduplicates tags without regard to case and limits the tag count', () => {
         expect(parseTags(' home, HOME, writing , , family ')).toEqual(['home', 'writing', 'family']);
         expect(parseTags(Array.from({ length: 14 }, (_, index) => `tag${index}`).join(','))).toHaveLength(12);
+    });
+
+    it('reports tags the server would reject by length or count', () => {
+        const limits = { maxTags: 3, maxTagLength: 5 };
+        expect(tagProblem(['abcde', 'fg'], limits)).toBeNull();
+        expect(tagProblem(['abcdef'], limits)).toContain('5 characters');
+        expect(tagProblem(['a', 'b', 'c', 'd'], limits)).toContain('3 tags');
     });
 
     it('formats timestamps using local 24-hour time', () => {

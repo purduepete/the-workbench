@@ -24,6 +24,15 @@ export function markdownOutline(value: string): OutlineItem[] {
     return items;
 }
 
+/** The text a reader sees for Markdown heading source: links keep their label; emphasis and code marks go. */
+export function plainHeadingText(markdown: string): string {
+    return markdown
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\*+|`+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 /** The item whose section contains the given position, or -1 before the first item. */
 export function activeOutlineIndex(items: OutlineItem[], position: number) {
     let active = -1;

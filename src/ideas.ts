@@ -102,3 +102,11 @@ export function parseTags(value: string, max = 12): string[] {
         })
         .slice(0, max);
 }
+
+/** The message for tags the server would reject, or null. Pass the parsed tags uncapped to count them all. */
+export function tagProblem(tags: string[], limits: { maxTags: number; maxTagLength: number }): string | null {
+    if (tags.some((tag) => tag.length > limits.maxTagLength))
+        return `Tags can be up to ${limits.maxTagLength} characters.`;
+    if (tags.length > limits.maxTags) return `Use up to ${limits.maxTags} tags.`;
+    return null;
+}

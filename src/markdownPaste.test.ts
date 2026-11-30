@@ -28,6 +28,11 @@ describe('Pasted links', () => {
         );
     });
 
+    it('escapes backslashes and brackets in the selected text', () => {
+        expect(linkFromPaste('C:\\dir\\', 'https://x.test/a')).toBe('[C:\\\\dir\\\\](https://x.test/a)');
+        expect(linkFromPaste('[a]', 'https://x.test/a')).toBe('[\\[a\\]](https://x.test/a)');
+    });
+
     it('keeps a normal paste without a single-line selection or a URL', () => {
         expect(linkFromPaste('', 'https://example.com')).toBeNull();
         expect(linkFromPaste('two\nlines', 'https://example.com')).toBeNull();
