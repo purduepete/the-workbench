@@ -111,7 +111,7 @@ export function SolutionsDialog({ solutions, onToggle, onClose }: SolutionsDialo
     return (
         <dialog
             ref={dialogRef}
-            className="dialog-backdrop"
+            className="dialog-backdrop solutions-dialog"
             aria-labelledby="solutions-dialog-title"
             tabIndex={-1}
             onCancel={(event) => {
@@ -122,15 +122,18 @@ export function SolutionsDialog({ solutions, onToggle, onClose }: SolutionsDialo
                 if (event.target === dialogRef.current) onClose();
             }}
         >
-            <div className="idea-form">
-                <div className="dialog-corner-actions">
-                    <DialogCloseButton onClose={onClose} />
-                </div>
-                <div className="dialog-heading">
-                    <div>
-                        <p className="eyebrow">Applies on every device</p>
+            <div className="idea-form solutions-form">
+                <div className="entry-header">
+                    <div className="entry-context">
+                        <span>
+                            <Boxes size={13} aria-hidden="true" />
+                            Settings
+                        </span>
+                        <span aria-hidden="true">/</span>
                         <h2 id="solutions-dialog-title">Manage solutions</h2>
-                        <p>Unchecked solutions leave the pickers. Entries already linked keep their link.</p>
+                    </div>
+                    <div className="entry-actions">
+                        <DialogCloseButton onClose={onClose} />
                     </div>
                 </div>
                 {solutions.length > 0 ? (

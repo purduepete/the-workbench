@@ -1262,19 +1262,37 @@ form.idea-form > .field-group:first-child {
     list-style: none;
 }
 
+/* Manage solutions follows the entry editor: rounded frame, breadcrumb header, borderless close, filled fields. */
+.dialog-backdrop.solutions-dialog {
+    border-radius: 12px;
+}
+
+.solutions-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 22px 28px 24px;
+}
+
+.solutions-form .entry-header {
+    margin-bottom: 8px;
+}
+
 .solution-setting {
     display: flex;
-    min-height: 40px;
+    min-height: 36px;
     align-items: center;
     gap: 10px;
-    padding: 0 11px;
-    border: 1px solid var(--border);
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: var(--hover);
     font-size: 13px;
     cursor: pointer;
 }
 
 .solution-setting:hover {
-    border-color: var(--accent);
+    border-color: var(--border-strong);
 }
 
 .solution-setting input {
@@ -4787,9 +4805,16 @@ div.markdown-task-text {
         padding: 18px max(16px, var(--safe-area-right)) 48px max(16px, var(--safe-area-left));
     }
 }
-/* iPad and iPhone show no preview column: the title takes its space, tags take at most 30% of the row, and the drag handles go away. */
+/* Installed iOS apps draw under the status bar (viewport-fit=cover); each pane's background fills that strip and its content starts below it. */
+.wb-rail {
+    padding-top: calc(10px + var(--safe-area-top));
+}
+.wb-workspace,
+.wb-reader {
+    padding-top: var(--safe-area-top);
+}
+/* iPad and iPhone show no preview column or column header: the title takes the preview's space, tags take at most 30% of the row. */
 @media (pointer: coarse) {
-    .wb-column-header,
     .wb-list-row,
     .wb-task-row {
         grid-template-columns: max(88px, var(--wb-col-date)) minmax(0, 1fr) min(var(--wb-col-tags), 30%);
@@ -4797,10 +4822,42 @@ div.markdown-task-text {
     .wb-task-content {
         grid-template-columns: minmax(0, 1fr) min(var(--wb-col-tags), 30%);
     }
-    .wb-column-header > div:nth-child(3),
-    .wb-column-header .wb-column-resizer,
+    .wb-column-header,
     .wb-cell-preview {
         display: none;
+    }
+    .wb-group-header {
+        top: 0;
+    }
+    .wb-week-header {
+        top: 30px;
+    }
+    /* Pane resizers: a 28px touch target around the 1px divider, with a visible grip. */
+    .wb-resizer {
+        background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+    }
+    .wb-resizer::before,
+    .wb-resizer:hover::before {
+        inset: 50% auto auto 0;
+        width: 5px;
+        height: 44px;
+        border-radius: 3px;
+        background: var(--border-strong);
+        transform: translateY(-50%);
+    }
+    .wb-resizer.dragging::before {
+        left: 0;
+        width: 5px;
+        background: var(--accent);
+    }
+    .wb-resizer::after {
+        content: '';
+        position: absolute;
+        inset: 0 -12px;
+    }
+    /* The rail paints over its resizer's left side, so that target extends into the workspace instead. */
+    .wb-resizer[data-side='rail']::after {
+        inset: 0 -23px 0 0;
     }
 }
 @media (max-width: 620px) {
@@ -5685,6 +5742,10 @@ div.markdown-task-text {
 
     .entry-header {
         min-height: 40px;
+    }
+
+    .solutions-form {
+        padding: 16px 18px 20px;
     }
 
     .entry-dialog .entry-title-input {

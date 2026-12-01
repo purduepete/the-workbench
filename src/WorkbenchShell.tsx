@@ -196,6 +196,7 @@ function ResizeHandle({
     return (
         <div
             className="wb-resizer"
+            data-side={side}
             role="separator"
             aria-orientation="vertical"
             aria-label={label}
