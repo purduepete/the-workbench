@@ -2,6 +2,14 @@ import { useEffect } from 'react';
 import type { RefObject } from 'react';
 
 const highlightName = 'search-match';
+// Several containers (the list and the reader) share one highlight, so each keeps its own ranges here.
+const rangesByRoot = new Map<HTMLElement, Range[]>();
+
+const publish = () => {
+    const ranges = [...rangesByRoot.values()].flat();
+    if (ranges.length) CSS.highlights.set(highlightName, new Highlight(...ranges));
+    else CSS.highlights.delete(highlightName);
+};
 
 // Marks every case-insensitive match of the search text inside result items, without changing the rendered DOM.
 export function useSearchHighlight(root: RefObject<HTMLElement | null>, query: string, itemSelector: string) {
@@ -30,14 +38,16 @@ export function useSearchHighlight(root: RefObject<HTMLElement | null>, query: s
                     ranges.push(range);
                 }
             }
-            CSS.highlights.set(highlightName, new Highlight(...ranges));
+            rangesByRoot.set(container, ranges);
+            publish();
         };
         paint();
         const observer = new MutationObserver(paint);
         observer.observe(container, { subtree: true, childList: true, characterData: true });
         return () => {
             observer.disconnect();
-            CSS.highlights.delete(highlightName);
+            rangesByRoot.delete(container);
+            publish();
         };
     }, [root, query, itemSelector]);
 }

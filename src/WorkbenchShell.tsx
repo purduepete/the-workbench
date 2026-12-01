@@ -329,7 +329,7 @@ function ReaderCommentBlock({
             startEdit();
             return;
         }
-        if (open) {
+        if (showCard) {
             setOpen(false);
             setEditing(false);
         } else {
@@ -675,6 +675,8 @@ export function WorkbenchShell({
         return () => window.clearTimeout(timer);
     }, [journal.entries, globalNotes.notes, sync.ideas, tasks.tasks, selected]);
 
+    // Until the first sync lands, an empty list means "not fetched yet", so no empty state is shown.
+    const listReady = view === 'ideas' || view === 'archive' ? sync.ready : journal.ready && globalNotes.ready;
     const activeIdeas = sync.ideas.filter((idea) => !idea.archived);
     const archivedIdeas = sync.ideas.filter((idea) => idea.archived);
     const activeEntries = journal.entries.filter((entry) => kindOf(entry.category) === space);
@@ -1567,7 +1569,7 @@ export function WorkbenchShell({
                                     </>
                                 );
                             })()}
-                            {groups.length === 0 && (
+                            {groups.length === 0 && listReady && (
                                 <EmptyState
                                     text={
                                         query.trim()
@@ -2096,7 +2098,9 @@ function TaskList({
                         </button>
                         {expanded &&
                             monthWeeks.map(([key, items]) => {
-                                const weekExpanded = groupOverrides[key] ?? (searchActive || key === weeks[0][0]);
+                                const weekExpanded =
+                                    groupOverrides[key] ??
+                                    (searchActive || key === weeks[0][0] || key === weekGroup(localDateKey()));
                                 const label = weekLabel(key.slice(13));
                                 return (
                                     <section key={key} className="wb-week-group" aria-label={label}>

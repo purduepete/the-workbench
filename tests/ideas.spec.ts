@@ -415,9 +415,7 @@ for (const device of [
     });
 }
 
-test.fixme('shows no empty state until the first sync succeeds on retry', async ({ page }) => {
-    // Bug: WorkbenchShell.tsx:1572-1580 shows "No entries in Solutions." before the first sync; the redesigned shell
-    // has no loading state (App.tsx:34-42 only sets data-first-load), so the empty message appears during a failed first sync.
+test('shows no empty state until the first sync succeeds on retry', async ({ page }) => {
     await startInHome(page);
     await page.addInitScript(() => {
         localStorage.removeItem('the-workbench.sync');
@@ -494,10 +492,7 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Reading nook plan' })).toBeVisible();
 });
 
-// Bug: the theme popover opens off-screen on phones. At max-width 640px `.theme-wrap` is static (styles.css:2426-2430),
-// so `.wb-brand-tools .theme-picker-popover` (styles.css:3592-3596, bottom: calc(100% + 8px)) is positioned against the
-// off-canvas fixed rail, and its radios are outside the viewport. Repro: 390x844, open navigation, Theme: Midnight, Light.
-test.fixme('switches themes and keeps the page inside a phone viewport', async ({ page }) => {
+test('switches themes and keeps the page inside a phone viewport', async ({ page }) => {
     await startInHome(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'light' });

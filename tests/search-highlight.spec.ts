@@ -9,11 +9,7 @@ const highlighted = (page: Page) =>
             .map((range) => range.toString())
     );
 
-// Suspected app bug: the list and reader both paint the same CSS highlight name, 'search-match' (searchHighlight.ts:4,
-// used by WorkbenchShell.tsx:625-626). The cause is unconfirmed; the poll below got one range instead of two.
-test.fixme('search highlights matching text in solutions, notes and tasks and clears with the search', async ({
-    page,
-}) => {
+test('search highlights matching text in solutions, notes and tasks and clears with the search', async ({ page }) => {
     const word = `Zephyr${crypto.randomUUID().slice(0, 6)}`;
 
     await page.goto('/notes');

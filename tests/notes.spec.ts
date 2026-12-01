@@ -323,9 +323,7 @@ test('editors keep text open through Escape, backdrop and browser Back', async (
     await expect(solutionDialog).toBeHidden();
 });
 
-// Bug: useRoute.ts (about line 33) pushes the route back when Back is blocked, which adds a history entry. After Discard,
-// the next Back only returns to /notes instead of the previous /tasks page.
-test.fixme('Back after discarding a blocked draft returns to the previous page', async ({ page }) => {
+test('Back after discarding a blocked draft returns to the previous page', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await gotoNotes(page);
     await openView(page, 'Tasks');
@@ -996,9 +994,7 @@ test('section commentary opens from a rail in each section, and from one rail on
         .toBeLessThanOrEqual(0);
 });
 
-test.fixme('a section note reopens from its trigger after the section was collapsed', async ({ page }) => {
-    // Bug: WorkbenchShell.tsx ReaderCommentBlock toggle (around line 330) closes the note when it is still open
-    // inside a collapsed section, so the trigger does nothing visible until it is pressed a second time.
+test('a section note reopens from its trigger after the section was collapsed', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/notes');
     const title = `Trigger reopen ${Date.now()}`;

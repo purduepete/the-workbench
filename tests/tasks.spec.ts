@@ -364,9 +364,7 @@ test('current week opens by default, older weeks start collapsed, and the Date f
     await closeDialog(edit);
 });
 
-test.fixme('current week opens by default even when a future task exists', async ({ page, request }) => {
-    // Bug: TaskList (src/WorkbenchShell.tsx:2099) opens only the week of the newest task, so a future-dated
-    // task takes that slot and today's week stays collapsed.
+test('current week opens by default even when a future task exists', async ({ page, request }) => {
     await seed(request, 'Current');
     await seed(request, 'Future', dayOffset(14));
     await page.goto('/notes');

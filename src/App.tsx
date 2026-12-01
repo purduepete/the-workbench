@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { shortcutRoute } from './pageShortcuts';
 import { worstStatus } from './SyncBadge';
 import { useCommentsSync } from './useCommentsSync';
@@ -19,8 +19,13 @@ export function App() {
     const tasks = useTasksSync();
     const solutionsState = useSolutions();
     const [cachedAtEntry] = useState(sync.ready);
-    const [protectedDraft, setProtectedDraft] = useState(false);
-    const [route, navigate] = useRoute(() => !protectedDraft);
+    // A ref, so Back right after Discard sees the cleared guard before App re-renders.
+    const protectedDraft = useRef(false);
+    const setProtectedDraft = useCallback((value: boolean) => {
+        protectedDraft.current = value;
+    }, []);
+    const canNavigate = useCallback(() => !protectedDraft.current, []);
+    const [route, navigate] = useRoute(canNavigate);
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
             const target = shortcutRoute(event);

@@ -3597,8 +3597,10 @@ div.markdown-task-text {
     height: 28px;
     padding: 0 4px;
 }
+/* The rail footer anchors the popover above its button at every width; the phone rule's static wrap would place it above the off-canvas rail. */
 .wb-brand-tools .theme-wrap {
     display: flex;
+    position: relative;
 }
 .wb-brand-tools .theme-picker-popover {
     top: auto;
@@ -3606,6 +3608,14 @@ div.markdown-task-text {
     left: 0;
     right: auto;
     width: min(17rem, calc(100vw - 1.5rem));
+}
+/* In the phone drawer the theme button sits at the rail's right edge, so the popover opens leftward inside the rail. */
+@media (max-width: 640px) {
+    .wb-brand-tools .theme-picker-popover {
+        left: auto;
+        right: 0;
+        width: min(17rem, calc(100vw - 72px));
+    }
 }
 .wb-icon-button:hover,
 .wb-brand-tools .control-height:hover {

@@ -631,6 +631,20 @@ export function MarkdownNoteEditor({
     };
 
     const addImages = async (files: File[]) => {
+        const textarea = bodyRef.current;
+        // Check room for every link before uploading, so a refused insert never leaves an unused file on the server.
+        // The stored URL is at most "/api/images/<uuid>.webp" (53 characters); 2 newlines may be added per link.
+        const needed = files.reduce(
+            (total, file) => total + imageLinkMarkdown(file.name.replace(/\.[^.]+$/, ''), 'x'.repeat(53)).length + 2,
+            0
+        );
+        if (
+            textarea &&
+            textarea.value.length - (textarea.selectionEnd - textarea.selectionStart) + needed > maxLength
+        ) {
+            setSectionError('Remove some text before adding an image.');
+            return;
+        }
         uploadController.current?.abort();
         const controller = new AbortController();
         uploadController.current = controller;
