@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
     Archive,
     ArchiveRestore,
     Boxes,
     Briefcase,
+    CalendarOff,
     Check,
     ChevronDown,
     ChevronRight,
@@ -28,7 +29,7 @@ import {
     Trash2,
     X,
 } from 'lucide-react';
-import type { ServerTask } from '../shared/tasks';
+import type { ServerTask, TaskSplitMutation } from '../shared/tasks';
 import { commentLimits } from '../shared/contracts';
 import { statusForSolution } from '../shared/status';
 import type { Solution } from '../shared/contracts';
@@ -44,8 +45,9 @@ import { SolutionsDialog } from './IdeasPage';
 import type { IdeaInput } from './IdeasPage';
 import { MarkdownNoteBody } from './MarkdownNote';
 import type { SectionCommand } from './MarkdownNote';
-import { countMarkdownTasks, firstUncheckedMarkdownTask, setAllMarkdownTasks } from './markdownTasks';
+import { countMarkdownTasks, markdownTaskItems, setAllMarkdownTasks, splitMarkdownTasks } from './markdownTasks';
 import { DetachedCommentary } from './NoteComments';
+import { DialogCloseButton } from './DialogClose';
 import { kindOf } from './NoteCategories';
 import type { NoteSaveInput } from './NotesPage';
 import { useSearchHighlight } from './searchHighlight';
@@ -74,11 +76,11 @@ const STORAGE = {
 const DEFAULT_COLUMNS = { date: 88, title: 360, tags: 190 };
 // Every device saves its column widths, so a saved title of the old default (250px) is treated as unset.
 const OLD_DEFAULT_TITLE = 250;
-type View = 'everything' | 'daily' | 'ideas' | 'archive' | 'tasks' | 'global' | 'pinned';
+type View = 'everything' | 'daily' | 'ideas' | 'archive' | 'tasks' | 'undated' | 'global' | 'pinned';
 type EntrySelected =
     { type: 'daily'; value: JournalEntry } | { type: 'global'; value: GlobalNote } | { type: 'idea'; value: Idea };
 type Selected = EntrySelected | { type: 'task'; value: ServerTask };
-type ListItem = EntrySelected & { date: string; title: string; body: string; tags: string[]; group: string };
+type ListItem = Selected & { date: string; title: string; body: string; tags: string[]; group: string };
 
 function storedNumber(key: string, fallback: number, min: number, max: number) {
     try {
@@ -570,7 +572,7 @@ export function WorkbenchShell({
     solutionsState,
     onDraftProtectionChange,
 }: WorkbenchShellProps) {
-    const { resolvedTheme, storageWarning } = useTheme();
+    const { resolvedTheme, storageWarning, setPreference } = useTheme();
     const [space, setSpace] = useState<'home' | 'work'>(() => {
         try {
             return localStorage.getItem(STORAGE.space) === 'home' ? 'home' : 'work';
@@ -595,6 +597,30 @@ export function WorkbenchShell({
     const [editing, setEditing] = useState<EntryTarget | null>(null);
     const [taskActionError, setTaskActionError] = useState<string | null>(null);
     const [managingSolutions, setManagingSolutions] = useState(false);
+    const [showShortcuts, setShowShortcuts] = useState(false);
+    const [selectingSteps, setSelectingSteps] = useState<{
+        source: ServerTask;
+        edits: { title: string; body: string; taskDate: string | null };
+    } | null>(null);
+    const [splitEditing, setSplitEditing] = useState<EntryTarget | null>(null);
+    const [recoveryId, setRecoveryId] = useState<string | null>(null);
+    const recovery = tasks.conflicts.find((item) => item.mutationId === recoveryId);
+    const editorProtection = useRef(false);
+    const splitProtection = useRef(false);
+    const setEditorProtection = useCallback(
+        (value: boolean) => {
+            editorProtection.current = value;
+            onDraftProtectionChange(value || splitProtection.current);
+        },
+        [onDraftProtectionChange]
+    );
+    const setSplitProtection = useCallback(
+        (value: boolean) => {
+            splitProtection.current = value;
+            onDraftProtectionChange(value || editorProtection.current);
+        },
+        [onDraftProtectionChange]
+    );
     const [refreshing, setRefreshing] = useState(false);
     const [railWidth, setRailWidth] = useState(() => storedNumber(STORAGE.rail, 212, 160, 340));
     const [readerWidth, setReaderWidth] = useState(() =>
@@ -643,7 +669,9 @@ export function WorkbenchShell({
         setShownRoute(route);
         const routeView: View =
             route === '/tasks'
-                ? 'tasks'
+                ? view === 'undated'
+                    ? 'undated'
+                    : 'tasks'
                 : route === '/ideas'
                   ? view === 'ideas' || view === 'archive'
                       ? view
@@ -654,7 +682,7 @@ export function WorkbenchShell({
         setView(routeView);
         setSelectedTag(null);
         setRailOpen(false);
-        if (route === '/tasks' || view === 'tasks') {
+        if (route === '/tasks' || view === 'tasks' || view === 'undated') {
             setSelected(null);
             setReaderClosed(false);
             setMaximized(false);
@@ -680,7 +708,10 @@ export function WorkbenchShell({
     }, [journal.entries, globalNotes.notes, sync.ideas, tasks.tasks, selected]);
 
     // Until the first sync lands, an empty list means "not fetched yet", so no empty state is shown.
-    const listReady = view === 'ideas' || view === 'archive' ? sync.ready : journal.ready && globalNotes.ready;
+    const listReady =
+        view === 'ideas' || view === 'archive'
+            ? sync.ready
+            : journal.ready && globalNotes.ready && (view !== 'everything' || tasks.ready);
     const activeIdeas = sync.ideas.filter((idea) => !idea.archived);
     const archivedIdeas = sync.ideas.filter((idea) => idea.archived);
     const activeEntries = journal.entries.filter((entry) => kindOf(entry.category) === space);
@@ -717,7 +748,9 @@ export function WorkbenchShell({
             }))
             .sort((a, b) => a.name.localeCompare(b.name));
     })();
-    const doneTaskCount = spaceTasks.filter((task) => task.completed).length;
+    const doneTaskCount = spaceTasks.filter(
+        (task) => task.completed && (view !== 'undated' || task.taskDate === null)
+    ).length;
     const doneIdeaCount = activeIdeas.filter(
         (idea) =>
             idea.status === 'done' &&
@@ -739,6 +772,7 @@ export function WorkbenchShell({
                       ideas: 'Solutions',
                       archive: 'Archived',
                       tasks: 'Tasks',
+                      undated: 'No date',
                       global: 'Global',
                       pinned: 'Pinned',
                   } as const
@@ -755,7 +789,24 @@ export function WorkbenchShell({
         setQuery('');
         setGroupOverrides({});
         setRailOpen(false);
-        navigate(next === 'tasks' ? '/tasks' : next === 'ideas' || next === 'archive' ? '/ideas' : '/notes');
+        navigate(
+            next === 'tasks' || next === 'undated'
+                ? '/tasks'
+                : next === 'ideas' || next === 'archive'
+                  ? '/ideas'
+                  : '/notes'
+        );
+    };
+    const changeSpace = (value: 'home' | 'work') => {
+        if (value === space) return;
+        setSpace(value);
+        setSelected(null);
+        setReaderClosed(false);
+        setMaximized(false);
+        setConfirmingReaderDeleteId(null);
+        setSelectedTag(null);
+        setGroupOverrides({});
+        if (value === 'work' && (view === 'ideas' || view === 'archive' || view === 'pinned')) chooseView('everything');
     };
     const datedItems: ListItem[] = (() => {
         const notes = (view === 'everything' || view === 'daily' ? activeEntries : []).map((entry): ListItem => ({
@@ -810,8 +861,22 @@ export function WorkbenchShell({
                           };
                       })
                 : [];
+        const taskItems =
+            view === 'everything'
+                ? spaceTasks
+                      .filter((task) => !hideCompleted || !task.completed)
+                      .map((task): ListItem => ({
+                          type: 'task',
+                          value: task,
+                          date: task.taskDate ?? '',
+                          title: task.title,
+                          body: task.body,
+                          tags: [],
+                          group: task.taskDate ? weekGroup(task.taskDate) : 'undated',
+                      }))
+                : [];
         const needle = query.trim().toLocaleLowerCase();
-        return [...globals, ...ideas, ...notes]
+        return [...globals, ...ideas, ...notes, ...taskItems]
             .filter(
                 (item) =>
                     (!selectedTag ||
@@ -828,7 +893,15 @@ export function WorkbenchShell({
             );
     })();
     useEffect(() => {
-        if (view === 'tasks' || selected || readerClosed || datedItems.length === 0 || readerCoversList()) return;
+        if (
+            view === 'tasks' ||
+            view === 'undated' ||
+            selected ||
+            readerClosed ||
+            datedItems.length === 0 ||
+            readerCoversList()
+        )
+            return;
         const first = datedItems.find((item) => item.type === 'daily') ?? datedItems[0];
         const timer = window.setTimeout(() => setSelected(first), 0);
         return () => window.clearTimeout(timer);
@@ -850,11 +923,19 @@ export function WorkbenchShell({
     const visibleTasks = spaceTasks.filter(
         (task) =>
             (!hideCompleted || !task.completed) &&
+            (view !== 'undated' || task.taskDate === null) &&
             (!query.trim() ||
                 `${task.title} ${task.body}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     );
     useEffect(() => {
-        if (view !== 'tasks' || selected || readerClosed || visibleTasks.length === 0 || readerCoversList()) return;
+        if (
+            (view !== 'tasks' && view !== 'undated') ||
+            selected ||
+            readerClosed ||
+            visibleTasks.length === 0 ||
+            readerCoversList()
+        )
+            return;
         const timer = window.setTimeout(() => setSelected({ type: 'task', value: visibleTasks[0] }), 0);
         return () => window.clearTimeout(timer);
     }, [view, selected, readerClosed, visibleTasks]);
@@ -916,14 +997,35 @@ export function WorkbenchShell({
     const openNew = () =>
         setEditing(
             newEntry(
-                view === 'tasks'
+                view === 'tasks' || view === 'undated'
                     ? 'task'
                     : view === 'ideas' || view === 'archive' || view === 'pinned'
                       ? 'solution'
                       : 'note',
-                { chooseType: view === 'everything' }
+                { chooseType: view === 'everything', ...(view === 'undated' ? { date: null } : {}) }
             )
         );
+    useEffect(() => {
+        const handleShortcut = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || event.repeat || event.metaKey) return;
+            if (!event.altKey || !event.shiftKey || event.ctrlKey) return;
+            if (document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) return;
+            if (
+                event.target instanceof Element &&
+                event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+            )
+                return;
+            const key = event.key.toLowerCase();
+            if (!['p', 't', 'n', '?'].includes(key)) return;
+            event.preventDefault();
+            if (key === 'p') changeSpace(space === 'home' ? 'work' : 'home');
+            else if (key === 't') setPreference(resolvedTheme === 'light' ? 'midnight' : 'light');
+            else if (key === 'n') openNew();
+            else setShowShortcuts(true);
+        };
+        window.addEventListener('keydown', handleShortcut);
+        return () => window.removeEventListener('keydown', handleShortcut);
+    });
     const toggleTask = (task: ServerTask) => {
         const completed = !task.completed;
         let body: string;
@@ -1092,16 +1194,7 @@ export function WorkbenchShell({
                         ]}
                         onChange={(value) => {
                             if (value !== 'home' && value !== 'work') return;
-                            if (value === space) return;
-                            setSpace(value);
-                            setSelected(null);
-                            setReaderClosed(false);
-                            setMaximized(false);
-                            setConfirmingReaderDeleteId(null);
-                            setSelectedTag(null);
-                            setGroupOverrides({});
-                            if (value === 'work' && (view === 'ideas' || view === 'archive' || view === 'pinned'))
-                                chooseView('everything');
+                            changeSpace(value);
                         }}
                     />
                 </div>
@@ -1111,7 +1204,8 @@ export function WorkbenchShell({
                         count={
                             activeEntries.length +
                             globalNotes.notes.length +
-                            (space === 'home' ? activeIdeas.length : 0)
+                            (space === 'home' ? activeIdeas.length : 0) +
+                            spaceTasks.filter((task) => !hideCompleted || !task.completed).length
                         }
                         active={view === 'everything'}
                         icon={<Folder size={14} />}
@@ -1130,6 +1224,17 @@ export function WorkbenchShell({
                         active={view === 'tasks'}
                         icon={<ListTodo size={14} />}
                         onClick={() => chooseView('tasks')}
+                    />
+                    <RailItem
+                        label="No date"
+                        count={
+                            spaceTasks.filter((task) => task.taskDate === null && (!hideCompleted || !task.completed))
+                                .length
+                        }
+                        active={view === 'undated'}
+                        indent
+                        icon={<CalendarOff size={14} />}
+                        onClick={() => chooseView('undated')}
                     />
                     <RailItem
                         label="Global"
@@ -1273,16 +1378,16 @@ export function WorkbenchShell({
                             </button>
                         )}
                         <span className="wb-view-count">
-                            {view === 'tasks' ? visibleTasks.length : datedItems.length}
+                            {view === 'tasks' || view === 'undated' ? visibleTasks.length : datedItems.length}
                         </span>
                     </div>
                     <div className="wb-topbar-right">
-                        {(view === 'tasks' || view === 'ideas') && (
+                        {(view === 'tasks' || view === 'undated' || view === 'ideas') && (
                             <button
                                 className="wb-text-button"
                                 type="button"
                                 onClick={() =>
-                                    view === 'tasks'
+                                    view === 'tasks' || view === 'undated'
                                         ? setHideCompleted((current) => !current)
                                         : (() => {
                                               if (
@@ -1297,9 +1402,9 @@ export function WorkbenchShell({
                                           })()
                                 }
                             >
-                                {(view === 'tasks' ? hideCompleted : hideDoneIdeas)
-                                    ? (view === 'tasks' ? doneTaskCount : doneIdeaCount) > 0
-                                        ? `Show ${view === 'tasks' ? doneTaskCount : doneIdeaCount} done`
+                                {(view === 'tasks' || view === 'undated' ? hideCompleted : hideDoneIdeas)
+                                    ? (view === 'tasks' || view === 'undated' ? doneTaskCount : doneIdeaCount) > 0
+                                        ? `Show ${view === 'tasks' || view === 'undated' ? doneTaskCount : doneIdeaCount} done`
                                         : 'Show done'
                                     : 'Hide done'}
                             </button>
@@ -1330,8 +1435,16 @@ export function WorkbenchShell({
                         </button>
                     </div>
                 )}
+                {tasks.conflicts.length > 0 && (
+                    <div className="wb-notice" role="status">
+                        <span>A task move needs review. Its editor text is saved on this device.</span>
+                        <button type="button" onClick={() => setRecoveryId(tasks.conflicts[0].mutationId)}>
+                            Review
+                        </button>
+                    </div>
+                )}
                 <div className="wb-list" ref={listRef}>
-                    {view === 'tasks' ? (
+                    {view === 'tasks' || view === 'undated' ? (
                         <TaskList
                             tasks={visibleTasks}
                             hiddenCompleted={hideCompleted}
@@ -1398,9 +1511,11 @@ export function WorkbenchShell({
                                         groupOverrides[group] ??
                                         (expandMatches || (view !== 'archive' && !isPriorWeek));
                                     const label =
-                                        view === 'archive'
-                                            ? (solutionName(solutionsState.solutions, group.slice(8)) ?? 'Unassigned')
-                                            : weekLabel(isWeek ? group.slice(13) : group);
+                                        group === 'undated'
+                                            ? 'No date'
+                                            : view === 'archive'
+                                              ? (solutionName(solutionsState.solutions, group.slice(8)) ?? 'Unassigned')
+                                              : weekLabel(isWeek ? group.slice(13) : group);
                                     const siblings = isWeek
                                         ? weekGroups
                                         : groups.filter(([key]) => !key.startsWith('week:'));
@@ -1500,6 +1615,9 @@ export function WorkbenchShell({
                                                                 {previewText(item.body) || '—'}
                                                             </span>
                                                             <span className="wb-cell-badges">
+                                                                {view === 'everything' && item.type === 'task' && (
+                                                                    <span className="pill-meta">task</span>
+                                                                )}
                                                                 {badges.map((badge) => (
                                                                     <span
                                                                         className={
@@ -1632,7 +1750,9 @@ export function WorkbenchShell({
                                         {selected.type === 'daily'
                                             ? formatEntryDate(selected.value.entryDate)
                                             : selected.type === 'task'
-                                              ? formatEntryDate(selected.value.taskDate)
+                                              ? selected.value.taskDate
+                                                  ? formatEntryDate(selected.value.taskDate)
+                                                  : 'No date'
                                               : formatEntryDate(localDateKey(new Date(selected.value.updatedAt)))}
                                     </span>
                                 </>
@@ -1929,22 +2049,47 @@ export function WorkbenchShell({
                     </div>
                 </aside>
             )}{' '}
-            {editing && (
-                <EntryDialog
-                    key={editingKey(editing)}
-                    target={editing}
-                    space={space}
-                    knownTags={knownTags}
-                    solutions={solutionsState.solutions}
-                    draftKey={draftKey(editing)}
-                    details={entryDetails(editing)}
-                    onSaveNote={(input) => announceSave(saveNote(input))}
-                    onSaveTask={(input: TaskInput) => announceSave(tasks.save(input))}
-                    onSaveSolution={(input) => announceSave(saveIdea(input))}
-                    onDelete={deleteEditing}
-                    onClose={() => setEditing(null)}
-                    onDraftProtectionChange={onDraftProtectionChange}
-                />
+            {[editing, splitEditing].map(
+                (current) =>
+                    current && (
+                        <EntryDialog
+                            key={editingKey(current)}
+                            target={current}
+                            space={space}
+                            knownTags={knownTags}
+                            solutions={solutionsState.solutions}
+                            draftKey={draftKey(current)}
+                            details={entryDetails(current)}
+                            onSaveNote={(input) => announceSave(saveNote(input))}
+                            onSaveTask={(input: TaskInput) => {
+                                if (current.mode !== 'new' || !current.split) return announceSave(tasks.save(input));
+                                if (!input.taskDate) return 'Choose a date for the new task.';
+                                const source = tasks.tasks.find((task) => task.id === current.split?.sourceId);
+                                if (
+                                    !source ||
+                                    source.body !== current.split.sourceBody ||
+                                    source.title !== current.split.sourceOriginalTitle ||
+                                    source.taskDate !== current.split.sourceTaskDate
+                                )
+                                    return 'The original task changed. Select the steps again.';
+                                const error = tasks.split({
+                                    ...input,
+                                    taskDate: input.taskDate,
+                                    ...current.split,
+                                    category: source.category,
+                                });
+                                if (!error) setEditing(null);
+                                return announceSave(error);
+                            }}
+                            onSaveSolution={(input) => announceSave(saveIdea(input))}
+                            onSelectTaskSteps={(source, edits) => setSelectingSteps({ source, edits })}
+                            onDelete={deleteEditing}
+                            onClose={() => (current === splitEditing ? setSplitEditing(null) : setEditing(null))}
+                            onDraftProtectionChange={
+                                current === splitEditing ? setSplitProtection : setEditorProtection
+                            }
+                        />
+                    )
             )}
             {saveToast && (
                 <div key={saveToast.seq} className="wb-save-toast" data-queued={saveToast.queued} role="status">
@@ -1963,7 +2108,295 @@ export function WorkbenchShell({
                     onClose={() => setManagingSolutions(false)}
                 />
             )}
+            {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+            {recovery && (
+                <TaskMoveRecovery
+                    conflict={recovery}
+                    onClose={() => setRecoveryId(null)}
+                    onRemove={() => {
+                        const error = tasks.discardConflict(recovery.mutationId);
+                        if (error) setTaskActionError(error);
+                        else setRecoveryId(null);
+                    }}
+                />
+            )}
+            {selectingSteps && (
+                <SelectTaskSteps
+                    title={selectingSteps.edits.title}
+                    body={selectingSteps.edits.body}
+                    onClose={() => setSelectingSteps(null)}
+                    onContinue={(moved, remaining) => {
+                        setSplitEditing(
+                            newEntry('task', {
+                                body: moved,
+                                split: {
+                                    sourceId: selectingSteps.source.id,
+                                    sourceTaskDate: selectingSteps.source.taskDate,
+                                    sourceNewTaskDate: selectingSteps.edits.taskDate,
+                                    sourceOriginalTitle: selectingSteps.source.title,
+                                    sourceTitle: selectingSteps.edits.title,
+                                    sourceBody: selectingSteps.source.body,
+                                    sourceEditedBody: selectingSteps.edits.body,
+                                    remainingBody: remaining,
+                                },
+                            })
+                        );
+                        setSelectingSteps(null);
+                    }}
+                />
+            )}
         </div>
+    );
+}
+
+function TaskMoveRecovery({
+    conflict,
+    onClose,
+    onRemove,
+}: {
+    conflict: TaskSplitMutation;
+    onClose: () => void;
+    onRemove: () => void;
+}) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const [confirming, setConfirming] = useState(false);
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        dialog?.showModal();
+        return () => {
+            if (dialog?.open) dialog.close();
+            if (previous?.isConnected) previous.focus({ preventScroll: true });
+        };
+    }, []);
+    return (
+        <dialog
+            ref={dialogRef}
+            className="dialog-backdrop solutions-dialog"
+            aria-labelledby="task-recovery-title"
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
+        >
+            <div className="idea-form solutions-form">
+                <div className="entry-header">
+                    <div className="entry-context">
+                        <h2 id="task-recovery-title">Recover task edits</h2>
+                    </div>
+                    <div className="entry-actions">
+                        <DialogCloseButton onClose={onClose} />
+                    </div>
+                </div>
+                <p className="field-hint">
+                    The original changed elsewhere. Copy the text below before removing this recovery.
+                </p>
+                <label>
+                    Original: {conflict.sourceTitle} ({conflict.sourceNewTaskDate ?? 'No date'})
+                    <textarea readOnly value={conflict.sourceEditedBody} rows={6} />
+                </label>
+                <label>
+                    New task: {conflict.title} ({conflict.taskDate})
+                    <textarea readOnly value={conflict.body} rows={6} />
+                </label>
+                <button
+                    className="wb-primary-button"
+                    type="button"
+                    onClick={() => (confirming ? onRemove() : setConfirming(true))}
+                >
+                    {confirming ? 'Confirm removal' : 'Remove recovery'}
+                </button>
+            </div>
+        </dialog>
+    );
+}
+
+function SelectTaskSteps({
+    title,
+    body,
+    onClose,
+    onContinue,
+}: {
+    title: string;
+    body: string;
+    onClose: () => void;
+    onContinue: (moved: string, remaining: string) => void;
+}) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const items = useMemo(() => markdownTaskItems(body), [body]);
+    const [selected, setSelected] = useState<number[]>([]);
+    const [error, setError] = useState<string | null>(null);
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        dialog?.showModal();
+        dialog?.focus({ preventScroll: true });
+        return () => {
+            if (dialog?.open) dialog.close();
+            if (previous?.isConnected) previous.focus({ preventScroll: true });
+        };
+    }, []);
+    return (
+        <dialog
+            ref={dialogRef}
+            className="dialog-backdrop solutions-dialog"
+            aria-labelledby="select-steps-title"
+            tabIndex={-1}
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
+            onClick={(event) => {
+                if (event.target === dialogRef.current) onClose();
+            }}
+        >
+            <div className="idea-form solutions-form">
+                <div className="entry-header">
+                    <div className="entry-context">
+                        <h2 id="select-steps-title">Move steps to a new task</h2>
+                    </div>
+                    <div className="entry-actions">
+                        <DialogCloseButton onClose={onClose} />
+                    </div>
+                </div>
+                <p className="field-hint">Choose steps from {title}. They move when you save the new task.</p>
+                <div className="wb-step-selection">
+                    {items.map((item, index) => {
+                        const overlap = selected.some(
+                            (other) => other !== index && item.start < items[other].end && items[other].start < item.end
+                        );
+                        return (
+                            <label
+                                key={`${item.start}-${item.end}`}
+                                data-selected={selected.includes(index) || undefined}
+                                data-disabled={overlap || undefined}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={selected.includes(index)}
+                                    disabled={overlap}
+                                    onChange={(event) =>
+                                        setSelected((current) =>
+                                            event.target.checked
+                                                ? [...current, index]
+                                                : current.filter((value) => value !== index)
+                                        )
+                                    }
+                                />
+                                <span>{plainText(item.text.split('\n')[0])}</span>
+                                {selected.includes(index) && <Check size={16} aria-hidden="true" />}
+                            </label>
+                        );
+                    })}
+                </div>
+                {error && (
+                    <p className="dialog-error" role="alert">
+                        {error}
+                    </p>
+                )}
+                <div className="wb-step-actions">
+                    <button
+                        className="wb-primary-button"
+                        type="button"
+                        disabled={selected.length === 0}
+                        onClick={() => {
+                            try {
+                                const result = splitMarkdownTasks(
+                                    body,
+                                    selected.map((index) => items[index])
+                                );
+                                onContinue(result.moved, result.remaining);
+                            } catch (problem) {
+                                setError(problem instanceof Error ? problem.message : 'Could not move these steps.');
+                            }
+                        }}
+                    >
+                        Continue
+                    </button>
+                </div>
+            </div>
+        </dialog>
+    );
+}
+
+function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const returnFocus = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        const previous = returnFocus.current;
+        dialog?.showModal();
+        dialog?.focus({ preventScroll: true });
+        return () => {
+            if (dialog?.open) dialog.close();
+            if (previous?.isConnected) previous.focus({ preventScroll: true });
+        };
+    }, []);
+    return (
+        <dialog
+            ref={dialogRef}
+            className="dialog-backdrop solutions-dialog"
+            aria-labelledby="shortcuts-title"
+            tabIndex={-1}
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
+            onClick={(event) => {
+                if (event.target === dialogRef.current) onClose();
+            }}
+        >
+            <div className="idea-form solutions-form">
+                <div className="entry-header">
+                    <div className="entry-context">
+                        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+                    </div>
+                    <div className="entry-actions">
+                        <DialogCloseButton onClose={onClose} />
+                    </div>
+                </div>
+                <dl className="wb-shortcuts">
+                    <div>
+                        <dt>Switch Home / Work</dt>
+                        <dd>
+                            <kbd>Alt</kbd>
+                            <kbd>Shift</kbd>
+                            <kbd>P</kbd>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Switch light / dark</dt>
+                        <dd>
+                            <kbd>Alt</kbd>
+                            <kbd>Shift</kbd>
+                            <kbd>T</kbd>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>New item</dt>
+                        <dd>
+                            <kbd>Alt</kbd>
+                            <kbd>Shift</kbd>
+                            <kbd>N</kbd>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Keyboard shortcuts</dt>
+                        <dd>
+                            <kbd>Alt</kbd>
+                            <kbd>Shift</kbd>
+                            <kbd>?</kbd>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Solutions / Notes / Tasks</dt>
+                        <dd>
+                            <kbd>S</kbd> / <kbd>N</kbd> / <kbd>T</kbd>
+                        </dd>
+                    </div>
+                </dl>
+            </div>
+        </dialog>
     );
 }
 
@@ -2062,8 +2495,43 @@ function TaskList({
                 }
             />
         );
+    const renderTask = (task: ServerTask) => (
+        <div
+            className="wb-task-row"
+            data-completed={task.completed || undefined}
+            data-selected={task.id === selectedId || undefined}
+            key={task.id}
+        >
+            <span className="wb-cell-date">{task.taskDate ? shortDate(task.taskDate) : 'No date'}</span>
+            <button
+                className="wb-task-check"
+                type="button"
+                aria-label={task.completed ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
+                aria-pressed={task.completed}
+                onClick={() => onToggle(task)}
+            >
+                {task.completed && <Check size={13} />}
+            </button>
+            <button
+                className="wb-task-content"
+                type="button"
+                aria-pressed={task.id === selectedId}
+                onClick={() => onSelect(task)}
+            >
+                <span className="wb-task-title">
+                    <i className={`wb-dot ${dotClass({ type: 'task', value: task })}`} aria-hidden="true" />
+                    <strong>{task.title}</strong>
+                </span>
+                <span className="wb-cell-badges">
+                    <TaskSteps body={task.body} />
+                </span>
+            </button>
+        </div>
+    );
+    const undated = tasks.filter((task) => task.taskDate === null);
     const grouped = new Map<string, ServerTask[]>();
-    for (const task of [...tasks].sort((a, b) => b.taskDate.localeCompare(a.taskDate))) {
+    for (const task of [...tasks].sort((a, b) => (b.taskDate ?? '').localeCompare(a.taskDate ?? ''))) {
+        if (task.taskDate === null) continue;
         const key = weekGroup(task.taskDate);
         grouped.set(key, [...(grouped.get(key) ?? []), task]);
     }
@@ -2071,6 +2539,14 @@ function TaskList({
     const months = [...new Set(weeks.map(([key]) => key.slice(5, 12)))];
     return (
         <div className="wb-task-list">
+            {undated.length > 0 && (
+                <section aria-label="No date">
+                    <div className="wb-group-header wb-undated-header">
+                        No date <span>{undated.length}</span>
+                    </div>
+                    {undated.map(renderTask)}
+                </section>
+            )}
             {months.map((month) => {
                 const monthKey = `month:${month}`;
                 const monthWeeks = weeks.filter(([key]) => key.slice(5, 12) === month);
@@ -2140,50 +2616,7 @@ function TaskList({
                                             </span>
                                             <span>{items.length}</span>
                                         </button>
-                                        {weekExpanded &&
-                                            items.map((task) => (
-                                                <div
-                                                    className="wb-task-row"
-                                                    data-completed={task.completed || undefined}
-                                                    data-selected={task.id === selectedId || undefined}
-                                                    key={task.id}
-                                                >
-                                                    <span className="wb-cell-date">{shortDate(task.taskDate)}</span>
-                                                    <button
-                                                        className="wb-task-check"
-                                                        type="button"
-                                                        aria-label={
-                                                            task.completed
-                                                                ? `Mark ${task.title} incomplete`
-                                                                : `Complete ${task.title}`
-                                                        }
-                                                        aria-pressed={task.completed}
-                                                        onClick={() => onToggle(task)}
-                                                    >
-                                                        {task.completed && <Check size={13} />}
-                                                    </button>
-                                                    <button
-                                                        className="wb-task-content"
-                                                        type="button"
-                                                        aria-pressed={task.id === selectedId}
-                                                        onClick={() => onSelect(task)}
-                                                    >
-                                                        <span className="wb-task-title">
-                                                            <i
-                                                                className={`wb-dot ${dotClass({ type: 'task', value: task })}`}
-                                                                aria-hidden="true"
-                                                            />
-                                                            <strong>{task.title}</strong>
-                                                        </span>
-                                                        <span className="wb-cell-preview">
-                                                            {previewText(firstUncheckedMarkdownTask(task.body))}
-                                                        </span>
-                                                        <span className="wb-cell-badges">
-                                                            <TaskSteps body={task.body} />
-                                                        </span>
-                                                    </button>
-                                                </div>
-                                            ))}
+                                        {weekExpanded && items.map(renderTask)}
                                     </section>
                                 );
                             })}

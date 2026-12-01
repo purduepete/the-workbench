@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setMarkdownTask } from './markdownTasks';
+import { markdownTaskItems, setMarkdownTask, splitMarkdownTasks } from './markdownTasks';
 
 describe('setMarkdownTask', () => {
     const body = [
@@ -20,6 +20,21 @@ describe('setMarkdownTask', () => {
             body.split('\n').filter((_line, index) => index !== 2)
         );
         expect(setMarkdownTask(body, offsetOf('- [x] Call'), false)?.split('\n')[3]).toBe('- [ ] Call Sam');
+    });
+
+    describe('splitMarkdownTasks', () => {
+        it('moves a checked step with details and preserves the other steps', () => {
+            const body = '- [ ] First\r\n- [x] Second\r\n  Extra details\r\n- [ ] Third';
+            const items = markdownTaskItems(body);
+            const result = splitMarkdownTasks(body, [items[1]]);
+            expect(result.moved).toBe('- [x] Second\r\n  Extra details');
+            expect(result.remaining).toBe('- [ ] First\r\n- [ ] Third');
+        });
+
+        it('rejects selecting both a parent and its nested step', () => {
+            const body = '- [ ] Parent\n  - [x] Child';
+            expect(() => splitMarkdownTasks(body, markdownTaskItems(body))).toThrow();
+        });
     });
 
     it('handles nested, numbered and quoted items from any offset on the line', () => {

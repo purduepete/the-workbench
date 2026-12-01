@@ -22,7 +22,7 @@ import { DateField } from './CalendarDialog';
 import { parseTags, tagProblem } from './ideas';
 import { priorityOptions, solutionOptions, statusOptions } from './IdeasPage';
 import type { IdeaInput } from './IdeasPage';
-import { noteHeading } from './journal';
+import { localDateKey, noteHeading } from './journal';
 import { MarkdownNoteEditor } from './MarkdownNote';
 import { countMarkdownTasks } from './markdownTasks';
 import { activeOutlineIndex, markdownOutline, plainHeadingText } from './markdownOutline';
@@ -40,7 +40,7 @@ export type EntryTarget =
           mode: 'new';
           type: EntryType;
           id: string;
-          date: string;
+          date: string | null;
           global: boolean;
           /** Only New from Everything lets the user pick the type. */
           chooseType?: boolean;
@@ -49,6 +49,16 @@ export type EntryTarget =
           /** Prefill for a new entry made from another one, such as Create task. */
           title?: string;
           body?: string;
+          split?: {
+              sourceId: string;
+              sourceTaskDate: string | null;
+              sourceNewTaskDate: string | null;
+              sourceOriginalTitle: string;
+              sourceTitle: string;
+              sourceBody: string;
+              sourceEditedBody: string;
+              remainingBody: string;
+          };
       }
     | {
           mode: 'edit';
@@ -77,6 +87,7 @@ export interface EntryDialogProps {
     onSaveNote: (input: NoteSaveInput) => string | null;
     onSaveTask: (input: TaskInput) => string | null;
     onSaveSolution: (input: IdeaInput) => string | null;
+    onSelectTaskSteps: (task: ServerTask, edits: { title: string; body: string; taskDate: string | null }) => void;
     onDelete: () => string | null;
     onClose: () => void;
     onDraftProtectionChange: (protectedDraft: boolean) => void;
@@ -270,10 +281,12 @@ export function EntryDialog({
     onSaveNote,
     onSaveTask,
     onSaveSolution,
+    onSelectTaskSteps,
     onDelete,
     onClose,
     onDraftProtectionChange,
 }: EntryDialogProps) {
+    const dialogId = useId();
     const [initial] = useState(() => initialValues(target));
     const isNew = target.mode === 'new';
     const dialogRef = useRef<HTMLDialogElement>(null);
@@ -284,6 +297,7 @@ export function EntryDialog({
     const isAppleTouchDevice =
         /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isIPhone = /iPhone|iPod/i.test(navigator.userAgent);
     const [type, setType] = useState<EntryType>(target.type);
     const [global, setGlobal] = useState(target.type === 'note' && target.global);
     const choices: TypeChoice[] | null =
@@ -304,7 +318,7 @@ export function EntryDialog({
     const [formError, setFormError] = useState<string | null>(null);
     const [confirmingEmpty, setConfirmingEmpty] = useState(false);
     const [confirmingClose, setConfirmingClose] = useState(false);
-    const [panelOpen, setPanelOpen] = useState(readPanelOpen);
+    const [panelOpen, setPanelOpen] = useState(() => isIPhone || readPanelOpen());
     useEffect(() => {
         try {
             localStorage.setItem(PANEL_KEY, panelOpen ? 'open' : 'closed');
@@ -442,25 +456,26 @@ export function EntryDialog({
         removeDraft(pendingKey);
     };
     // Keeps a copy of the text a moment after each edit; only text is kept, the properties reset on restore.
+    const saveDraft = () => {
+        const form = formRef.current;
+        if (!form) return;
+        const data = new FormData(form);
+        const draft = {
+            title: String(data.get('title') ?? ''),
+            body: String(data.get('body') ?? ''),
+            tags: String(data.get('tags') ?? ''),
+            savedAt: new Date().toISOString(),
+            kind: choiceRef.current,
+            base: details?.updatedAt,
+        };
+        const key = offerOpen.current ? pendingKey : storageKey;
+        if (draft.title === initial.title && draft.body === initial.body && draft.tags === initial.tags.join(', '))
+            removeDraft(key);
+        else writeDraft(key, draft);
+    };
     const scheduleDraft = () => {
         window.clearTimeout(draftTimer.current);
-        draftTimer.current = window.setTimeout(() => {
-            const form = formRef.current;
-            if (!form) return;
-            const data = new FormData(form);
-            const draft = {
-                title: String(data.get('title') ?? ''),
-                body: String(data.get('body') ?? ''),
-                tags: String(data.get('tags') ?? ''),
-                savedAt: new Date().toISOString(),
-                kind: choiceRef.current,
-                base: details?.updatedAt,
-            };
-            const key = offerOpen.current ? pendingKey : storageKey;
-            if (draft.title === initial.title && draft.body === initial.body && draft.tags === initial.tags.join(', '))
-                removeDraft(key);
-            else writeDraft(key, draft);
-        }, 1500);
+        draftTimer.current = window.setTimeout(saveDraft, 1500);
     };
     useEffect(() => () => window.clearTimeout(draftTimer.current), []);
     // A type change alone is an edit worth keeping in the draft.
@@ -583,7 +598,13 @@ export function EntryDialog({
             }
             // Global notes are listed by title; without one, the first line becomes the title.
             if (global && !title) title = noteHeading({ title: '', body }).slice(0, noteTitleLimit);
-            finish(onSaveNote({ kind: global ? 'global' : space, title, body, tags, entryDate: date }));
+            if (!global && !date) {
+                setFormError('Choose a date for this note.');
+                return;
+            }
+            finish(
+                onSaveNote({ kind: global ? 'global' : space, title, body, tags, entryDate: date ?? localDateKey() })
+            );
             return;
         }
         if (!title) {
@@ -629,9 +650,10 @@ export function EntryDialog({
         <dialog
             ref={dialogRef}
             className="dialog-backdrop editor-dialog entry-dialog"
+            data-iphone={isIPhone || undefined}
             style={height === null ? undefined : ({ '--entry-height': `${height}px` } as CSSProperties)}
             data-resizing={resizing || undefined}
-            aria-labelledby="entry-dialog-title"
+            aria-labelledby={`${dialogId}-title`}
             tabIndex={-1}
             onKeyDown={(event) => {
                 if (event.key !== 'Escape') return;
@@ -685,9 +707,39 @@ export function EntryDialog({
                                     </span>
                                 )}
                                 <span aria-hidden="true">/</span>
-                                <h2 id="entry-dialog-title">{heading}</h2>
+                                <h2 id={`${dialogId}-title`}>{heading}</h2>
                             </div>
                             <div className="entry-actions">
+                                {target.mode === 'edit' && target.type === 'task' && steps.total > 0 && (
+                                    <button
+                                        type="button"
+                                        className="icon-button"
+                                        aria-label="Move steps to new task"
+                                        data-tooltip="Move steps to new task"
+                                        data-tooltip-pos="bottom-right"
+                                        onClick={() => {
+                                            const form = formRef.current;
+                                            if (!form) return;
+                                            const data = new FormData(form);
+                                            const title = String(data.get('title') ?? '').trim();
+                                            const body = String(data.get('body') ?? '');
+                                            if (!title) {
+                                                setFormError('Add a title before moving steps.');
+                                                titleRef.current?.focus();
+                                                return;
+                                            }
+                                            if (title.length > taskLimits.title || body.length > taskLimits.body) {
+                                                setFormError('Shorten the task title or details before moving steps.');
+                                                return;
+                                            }
+                                            window.clearTimeout(draftTimer.current);
+                                            saveDraft();
+                                            onSelectTaskSteps(target.task, { title, body, taskDate: date });
+                                        }}
+                                    >
+                                        <ListTodo size={16} aria-hidden="true" />
+                                    </button>
+                                )}
                                 <button
                                     type="submit"
                                     className="icon-button entry-save"
@@ -703,7 +755,7 @@ export function EntryDialog({
                                     className="icon-button entry-panel-toggle"
                                     aria-label={panelOpen ? 'Hide properties' : 'Show properties'}
                                     aria-expanded={panelOpen}
-                                    aria-controls="entry-properties"
+                                    aria-controls={`${dialogId}-properties`}
                                     data-tooltip={panelOpen ? 'Hide properties' : 'Show properties'}
                                     data-tooltip-pos="bottom-right"
                                     onClick={() => setPanelOpen((open) => !open)}
@@ -726,8 +778,12 @@ export function EntryDialog({
                                 </button>
                             </div>
                             {confirmingClose && (
-                                <div className="entry-discard" role="alertdialog" aria-labelledby="entry-discard-title">
-                                    <p id="entry-discard-title">Discard unsaved changes?</p>
+                                <div
+                                    className="entry-discard"
+                                    role="alertdialog"
+                                    aria-labelledby={`${dialogId}-discard`}
+                                >
+                                    <p id={`${dialogId}-discard`}>Discard unsaved changes?</p>
                                     <div className="entry-discard-actions">
                                         <button
                                             ref={keepEditingRef}
@@ -744,11 +800,11 @@ export function EntryDialog({
                                 </div>
                             )}
                         </div>
-                        <label className="sr-only" htmlFor="entry-title-input">
+                        <label className="sr-only" htmlFor={`${dialogId}-input`}>
                             Title
                         </label>
                         <input
-                            id="entry-title-input"
+                            id={`${dialogId}-input`}
                             ref={titleRef}
                             className="entry-title-input"
                             name="title"
@@ -806,7 +862,7 @@ export function EntryDialog({
                     </div>
                     <div
                         className="entry-side"
-                        id="entry-properties"
+                        id={`${dialogId}-properties`}
                         aria-label="Properties"
                         role="group"
                         inert={!panelOpen}
@@ -858,7 +914,13 @@ export function EntryDialog({
                             {(type === 'task' || (type === 'note' && !global)) && (
                                 <div className="entry-prop">
                                     <span className="k">Date</span>
-                                    <DateField label="Date" value={date} onChange={isNew ? setDate : undefined} />
+                                    <DateField
+                                        label="Date"
+                                        value={date ?? localDateKey()}
+                                        empty={date === null}
+                                        onChange={isNew || type === 'task' ? setDate : undefined}
+                                        onClear={type === 'task' ? () => setDate(null) : undefined}
+                                    />
                                 </div>
                             )}
                             {/* Status only applies to a solution entry linked to a solution. */}

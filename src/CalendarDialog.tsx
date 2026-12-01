@@ -34,6 +34,7 @@ function CalendarPopover({
     selected: initialSelected,
     label,
     onSelect,
+    onClear,
     onClose,
 }: {
     anchorRef: RefObject<HTMLElement | null>;
@@ -41,6 +42,7 @@ function CalendarPopover({
     selected: string;
     label: string;
     onSelect: (date: string) => void;
+    onClear?: () => void;
     /** Closes the popover; `refocus` returns focus to the anchor. */
     onClose: (refocus: boolean) => void;
 }) {
@@ -185,6 +187,11 @@ function CalendarPopover({
                 ))}
             </div>
             <div className="calendar-footer">
+                {onClear && (
+                    <button type="button" className="wb-text-button" onClick={onClear}>
+                        No date
+                    </button>
+                )}
                 <button type="button" className="wb-text-button" onClick={() => onSelect(today)}>
                     Today
                 </button>
@@ -198,11 +205,15 @@ export function DateField({
     label,
     value,
     onChange,
+    empty = false,
+    onClear,
 }: {
     label: string;
     value: string;
     /** Without a handler the date is shown but cannot be changed, as on a saved note or task. */
     onChange?: (date: string) => void;
+    empty?: boolean;
+    onClear?: () => void;
 }) {
     const [open, setOpen] = useState(false);
     const [portalTarget, setPortalTarget] = useState<Element | null>(null);
@@ -226,7 +237,7 @@ export function DateField({
                 ref={triggerRef}
                 type="button"
                 className="select-trigger chip-select"
-                aria-label={`${label}: ${formatEntryDate(value)}`}
+                aria-label={`${label}: ${empty ? 'No date' : formatEntryDate(value)}`}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 onClick={() => {
@@ -240,7 +251,7 @@ export function DateField({
                 }}
             >
                 <CalendarDays size={14} aria-hidden="true" />
-                <span className="select-label">{formatEntryDate(value)}</span>
+                <span className="select-label">{empty ? 'No date' : formatEntryDate(value)}</span>
             </button>
             {open &&
                 portalTarget &&
@@ -251,6 +262,14 @@ export function DateField({
                         selected={value}
                         label={label}
                         onClose={close}
+                        onClear={
+                            onClear
+                                ? () => {
+                                      onClear();
+                                      close(true);
+                                  }
+                                : undefined
+                        }
                         onSelect={(date) => {
                             onChange(date);
                             close(true);

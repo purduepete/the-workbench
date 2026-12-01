@@ -34,7 +34,7 @@ import {
 import type { CurrentEntry } from '../shared/journal.js';
 import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from '../shared/tasks.js';
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
 export interface IssueLinkRecord {
@@ -112,11 +112,14 @@ const copyGlobalNote = (note: ServerGlobalNote): ServerGlobalNote => ({ ...note,
 const compareComments = (a: ServerJournalComment, b: ServerJournalComment) =>
     a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-type TaskReceipt = Pick<TaskMutationResponse, 'outcome' | 'taskDate'>;
+type TaskReceipt = Pick<TaskMutationResponse, 'outcome' | 'taskDate'> & {
+    hasPrevious: boolean;
+    previousTaskDate: string | null;
+};
 const sortTasks = (tasks: ServerTask[]) =>
     tasks.sort(
         (a, b) =>
-            b.taskDate.localeCompare(a.taskDate) ||
+            (b.taskDate ?? '').localeCompare(a.taskDate ?? '') ||
             a.category.localeCompare(b.category) ||
             a.position - b.position ||
             a.id.localeCompare(b.id)
@@ -124,11 +127,18 @@ const sortTasks = (tasks: ServerTask[]) =>
 
 /** Both stores apply the same field-specific changes to a locked day's rows. */
 function changeTasks(tasks: ServerTask[], mutation: TaskMutation, existing: ServerTask | undefined): TaskOutcome {
-    const appendPosition = (category: ServerTask['category']) =>
-        tasks.reduce((maximum, task) => (task.category === category ? Math.max(maximum, task.position) : maximum), -1) +
-        1;
+    const appendPosition = (category: ServerTask['category'], date = mutation.taskDate) =>
+        tasks.reduce(
+            (maximum, task) =>
+                task.category === category && task.taskDate === date ? Math.max(maximum, task.position) : maximum,
+            -1
+        ) + 1;
     if (mutation.kind === 'reorder') {
-        const active = sortTasks(tasks.filter((task) => !task.deleted && task.category === mutation.category));
+        const active = sortTasks(
+            tasks.filter(
+                (task) => !task.deleted && task.category === mutation.category && task.taskDate === mutation.taskDate
+            )
+        );
         const byId = new Map(active.map((task) => [task.id, task]));
         if (mutation.orderedIds.some((id) => !byId.has(id))) return 'kept';
         const provided = new Set(mutation.orderedIds);
@@ -145,7 +155,46 @@ function changeTasks(tasks: ServerTask[], mutation: TaskMutation, existing: Serv
         });
         return 'reordered';
     }
-    if (existing && (existing.deleted || existing.taskDate !== mutation.taskDate)) return 'kept';
+    if (mutation.kind === 'split') {
+        const source = tasks.find((task) => task.id === mutation.sourceId);
+        if (
+            existing ||
+            !source ||
+            source.deleted ||
+            source.taskDate !== mutation.sourceTaskDate ||
+            source.title !== mutation.sourceOriginalTitle ||
+            source.body !== mutation.sourceBody ||
+            source.category !== mutation.category
+        )
+            return 'kept';
+        if (source.taskDate !== mutation.sourceNewTaskDate)
+            source.position = appendPosition(source.category, mutation.sourceNewTaskDate);
+        source.taskDate = mutation.sourceNewTaskDate;
+        source.title = mutation.sourceTitle;
+        source.body = mutation.remainingBody;
+        source.updatedAt = mutation.updatedAt;
+        source.version += 1;
+        tasks.push({
+            id: mutation.id,
+            taskDate: mutation.taskDate,
+            category: mutation.category,
+            title: mutation.title,
+            body: mutation.body,
+            completed: false,
+            deleted: false,
+            position: appendPosition(mutation.category),
+            createdAt: mutation.updatedAt,
+            updatedAt: mutation.updatedAt,
+            version: 1,
+        });
+        return 'created';
+    }
+    const expectedDate =
+        mutation.kind === 'save' && mutation.previousTaskDate !== undefined
+            ? mutation.previousTaskDate
+            : mutation.taskDate;
+    if (existing && (existing.deleted || existing.taskDate !== expectedDate)) return 'kept';
+    if (!existing && mutation.kind === 'save' && mutation.previousTaskDate !== undefined) return 'kept';
     const current = tasks.find((task) => task.id === mutation.id);
     if (mutation.kind === 'save') {
         if (!current) {
@@ -164,7 +213,9 @@ function changeTasks(tasks: ServerTask[], mutation: TaskMutation, existing: Serv
             });
             return 'created';
         }
-        if (current.category !== mutation.category) current.position = appendPosition(mutation.category);
+        if (current.category !== mutation.category || current.taskDate !== mutation.taskDate)
+            current.position = appendPosition(mutation.category);
+        current.taskDate = mutation.taskDate;
         current.category = mutation.category;
         current.title = mutation.title;
         current.body = mutation.body;
@@ -255,14 +306,46 @@ export class MemoryIdeasStore implements IdeasStore {
         this.check();
         let receipt = this.taskReceipts.get(mutation.mutationId);
         if (!receipt) {
-            const tasks = [...this.tasks.values()].filter((task) => task.taskDate === mutation.taskDate);
+            const previous =
+                mutation.kind === 'save'
+                    ? mutation.previousTaskDate
+                    : mutation.kind === 'split'
+                      ? mutation.sourceTaskDate
+                      : undefined;
+            const tasks = [...this.tasks.values()].filter(
+                (task) =>
+                    task.taskDate === mutation.taskDate ||
+                    (previous !== undefined && task.taskDate === previous) ||
+                    (mutation.kind === 'split' && task.taskDate === mutation.sourceNewTaskDate)
+            );
             const existing = mutation.kind === 'reorder' ? undefined : this.tasks.get(mutation.id);
             const outcome = changeTasks(tasks, mutation, existing);
             for (const task of tasks) this.tasks.set(task.id, task);
-            receipt = { outcome, taskDate: mutation.taskDate };
+            receipt = {
+                outcome,
+                taskDate: mutation.taskDate,
+                hasPrevious: previous !== undefined && previous !== mutation.taskDate,
+                previousTaskDate: previous ?? null,
+            };
             this.taskReceipts.set(mutation.mutationId, receipt);
         }
-        return { ...receipt, tasks: (await this.listTasks()).filter((task) => task.taskDate === receipt.taskDate) };
+        const all = await this.listTasks();
+        return {
+            outcome: receipt.outcome,
+            taskDate: receipt.taskDate,
+            tasks: all.filter((task) => task.taskDate === receipt.taskDate),
+            ...(receipt.hasPrevious
+                ? {
+                      previous: {
+                          taskDate: receipt.previousTaskDate,
+                          tasks: all.filter((task) => task.taskDate === receipt.previousTaskDate),
+                      },
+                  }
+                : {}),
+            ...(mutation.kind === 'split' && this.tasks.has(mutation.sourceId)
+                ? { source: { ...this.tasks.get(mutation.sourceId)! } }
+                : {}),
+        };
     }
 
     private view(idea: ServerIdea): ServerIdea {
@@ -726,14 +809,16 @@ export class PostgresIdeasStore implements IdeasStore {
 
     async listTasks(): Promise<ServerTask[]> {
         const result = await this.pool.query<TaskRow>(
-            `SELECT ${taskColumns} FROM public.tasks ORDER BY task_date DESC, category, position, id`
+            `SELECT ${taskColumns} FROM public.tasks ORDER BY task_date DESC NULLS LAST, category, position, id`
         );
         return result.rows.map(toTask);
     }
 
     private async taskReceipt(db: Pool | PoolClient, mutationId: string): Promise<TaskReceipt | null> {
         const result = await db.query<TaskReceipt>(
-            `SELECT outcome, task_date::text AS "taskDate" FROM public.task_mutations WHERE mutation_id = $1`,
+            `SELECT outcome, task_date::text AS "taskDate", has_previous AS "hasPrevious",
+                    previous_task_date::text AS "previousTaskDate"
+             FROM public.task_mutations WHERE mutation_id = $1`,
             [mutationId]
         );
         return result.rows[0] ?? null;
@@ -750,10 +835,28 @@ export class PostgresIdeasStore implements IdeasStore {
             receipt = prior;
         }
         const result = await this.pool.query<TaskRow>(
-            `SELECT ${taskColumns} FROM public.tasks WHERE task_date = $1 ORDER BY category, position, id`,
+            `SELECT ${taskColumns} FROM public.tasks WHERE task_date IS NOT DISTINCT FROM $1::date ORDER BY category, position, id`,
             [receipt.taskDate]
         );
-        return { ...receipt, tasks: result.rows.map(toTask) };
+        const previous = receipt.hasPrevious
+            ? await this.pool.query<TaskRow>(
+                  `SELECT ${taskColumns} FROM public.tasks WHERE task_date IS NOT DISTINCT FROM $1::date ORDER BY category, position, id`,
+                  [receipt.previousTaskDate]
+              )
+            : null;
+        const source =
+            mutation.kind === 'split'
+                ? await this.pool.query<TaskRow>(`SELECT ${taskColumns} FROM public.tasks WHERE id = $1`, [
+                      mutation.sourceId,
+                  ])
+                : null;
+        return {
+            outcome: receipt.outcome,
+            taskDate: receipt.taskDate,
+            tasks: result.rows.map(toTask),
+            ...(previous ? { previous: { taskDate: receipt.previousTaskDate, tasks: previous.rows.map(toTask) } } : {}),
+            ...(source?.rows[0] ? { source: toTask(source.rows[0]) } : {}),
+        };
     }
 
     private async taskTransaction(mutation: TaskMutation): Promise<TaskReceipt> {
@@ -761,18 +864,41 @@ export class PostgresIdeasStore implements IdeasStore {
         try {
             await client.query('BEGIN');
             // Category transfers and reorders share the entire day's lock, including first inserts.
-            await client.query(
-                "SELECT pg_advisory_xact_lock(hashtextextended('the-workbench:tasks:' || $1::text, 0))",
-                [mutation.taskDate]
-            );
+            const previous =
+                mutation.kind === 'save'
+                    ? mutation.previousTaskDate
+                    : mutation.kind === 'split'
+                      ? mutation.sourceTaskDate
+                      : undefined;
+            const dates = [
+                ...new Set([
+                    mutation.taskDate,
+                    ...(previous === undefined ? [] : [previous]),
+                    ...(mutation.kind === 'split' ? [mutation.sourceNewTaskDate] : []),
+                ]),
+            ];
+            dates.sort((a, b) => (a ?? '').localeCompare(b ?? ''));
+            for (const date of dates)
+                await client.query(
+                    "SELECT pg_advisory_xact_lock(hashtextextended('the-workbench:tasks:' || COALESCE($1::text, 'undated'), 0))",
+                    [date]
+                );
             const prior = await this.taskReceipt(client, mutation.mutationId);
             if (prior) {
                 await client.query('COMMIT');
                 return prior;
             }
             const result = await client.query<TaskRow>(
-                `SELECT ${taskColumns} FROM public.tasks WHERE task_date = $1 FOR UPDATE`,
-                [mutation.taskDate]
+                `SELECT ${taskColumns} FROM public.tasks WHERE task_date IS NOT DISTINCT FROM $1::date
+                 OR ($2::boolean AND task_date IS NOT DISTINCT FROM $3::date)
+                 OR ($4::boolean AND task_date IS NOT DISTINCT FROM $5::date) FOR UPDATE`,
+                [
+                    mutation.taskDate,
+                    previous !== undefined,
+                    previous ?? null,
+                    mutation.kind === 'split',
+                    mutation.kind === 'split' ? mutation.sourceNewTaskDate : null,
+                ]
             );
             const tasks = result.rows.map(toTask);
             const versions = new Map(tasks.map((task) => [task.id, task.version]));
@@ -795,23 +921,32 @@ export class PostgresIdeasStore implements IdeasStore {
                 );
                 if (!inserted.rowCount) outcome = 'kept';
             }
-            const changed = tasks.filter((task) => versions.has(task.id) && versions.get(task.id) !== task.version);
+            const changed =
+                outcome === 'kept'
+                    ? []
+                    : tasks.filter((task) => versions.has(task.id) && versions.get(task.id) !== task.version);
             if (changed.length) {
                 await client.query(
                     `UPDATE public.tasks AS t
-                     SET category = c.category, title = c.title, body = c.body, completed = c.completed,
+                     SET task_date = c."taskDate", category = c.category, title = c.title, body = c.body, completed = c.completed,
                          position = c.position, deleted = c.deleted, updated_at = c."updatedAt", version = c.version
                      FROM jsonb_to_recordset($1::jsonb) AS c(
-                         id uuid, category text, title text, body text, completed boolean, position integer,
+                         id uuid, "taskDate" date, category text, title text, body text, completed boolean, position integer,
                          deleted boolean, "updatedAt" timestamptz, version integer)
-                     WHERE t.id = c.id AND t.task_date = $2`,
-                    [JSON.stringify(changed), mutation.taskDate]
+                     WHERE t.id = c.id`,
+                    [JSON.stringify(changed)]
                 );
             }
-            const receipt = { outcome, taskDate: mutation.taskDate };
+            const receipt: TaskReceipt = {
+                outcome,
+                taskDate: mutation.taskDate,
+                hasPrevious: previous !== undefined && previous !== mutation.taskDate,
+                previousTaskDate: previous ?? null,
+            };
             await client.query(
-                'INSERT INTO public.task_mutations (mutation_id, task_date, outcome) VALUES ($1, $2, $3)',
-                [mutation.mutationId, receipt.taskDate, receipt.outcome]
+                `INSERT INTO public.task_mutations (mutation_id, task_date, outcome, has_previous, previous_task_date)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [mutation.mutationId, receipt.taskDate, receipt.outcome, receipt.hasPrevious, receipt.previousTaskDate]
             );
             await client.query('COMMIT');
             return receipt;
@@ -931,7 +1066,9 @@ export class PostgresIdeasStore implements IdeasStore {
         await this.pool.query('SELECT mutation_id, comment_id FROM public.journal_comment_mutations LIMIT 1');
         await this.pool.query('SELECT idea_id, claim_id, state FROM public.idea_github_issues LIMIT 1');
         await this.pool.query('SELECT id FROM public.tasks LIMIT 1');
-        await this.pool.query('SELECT mutation_id FROM public.task_mutations LIMIT 1');
+        await this.pool.query(
+            'SELECT mutation_id, has_previous, previous_task_date FROM public.task_mutations LIMIT 1'
+        );
     }
 
     async listJournal(): Promise<ServerJournalEntry[]> {

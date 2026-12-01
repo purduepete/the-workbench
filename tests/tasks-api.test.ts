@@ -117,7 +117,69 @@ describe('Tasks API', () => {
         expect((await post(save(), { 'Content-Type': 'text/plain' })).status).toBe(403);
         expect((await post(save(), { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
         expect((await send(save(undefined, { body: '📝'.repeat(100_000) }))).tasks[0].body).toHaveLength(200_000);
-        expect((await post(save(undefined, { body: 'x'.repeat(1_100_000) }))).status).toBe(413);
+        expect((await post(save(undefined, { body: 'x'.repeat(1_100_000) }))).status).toBe(400);
+    });
+
+    it('saves edited source fields and moves selected steps atomically across three dates', async () => {
+        const source = save(undefined, { body: '- [ ] First\n- [x] Second' });
+        await send(source);
+        const mutation: Extract<TaskMutation, { kind: 'split' }> = {
+            kind: 'split',
+            mutationId: randomUUID(),
+            id: randomUUID(),
+            taskDate: '2026-11-04',
+            category: 'home',
+            title: 'New task',
+            body: '- [x] Second',
+            sourceId: source.id,
+            sourceTaskDate: day,
+            sourceNewTaskDate: '2026-11-03',
+            sourceOriginalTitle: source.title,
+            sourceTitle: 'Edited source',
+            sourceBody: source.body,
+            sourceEditedBody: '- [ ] Edited first\n- [x] Second',
+            remainingBody: '- [ ] Edited first',
+            updatedAt: timestamp,
+        };
+        const result = await send(mutation);
+        expect(result.outcome).toBe('created');
+        expect(result.source).toMatchObject({
+            id: source.id,
+            title: 'Edited source',
+            taskDate: '2026-11-03',
+            body: '- [ ] Edited first',
+        });
+        expect(result.tasks).toContainEqual(expect.objectContaining({ id: mutation.id, body: mutation.body }));
+        expect((await send(mutation)).outcome).toBe('created');
+        expect(await list()).toHaveLength(2);
+    });
+
+    it('keeps both tasks unchanged if the source title changed before a split', async () => {
+        const source = save(undefined, { body: '- [ ] Step' });
+        await send(source);
+        await send(save(source.id, { title: 'Changed elsewhere', body: source.body }));
+        const result = await send({
+            kind: 'split',
+            mutationId: randomUUID(),
+            id: randomUUID(),
+            taskDate: day,
+            category: 'home',
+            title: 'New task',
+            body: '- [ ] Step',
+            sourceId: source.id,
+            sourceTaskDate: day,
+            sourceNewTaskDate: null,
+            sourceOriginalTitle: source.title,
+            sourceTitle: 'Edited source',
+            sourceBody: source.body,
+            sourceEditedBody: source.body,
+            remainingBody: '',
+            updatedAt: timestamp,
+        });
+        expect(result.outcome).toBe('kept');
+        expect(await list()).toEqual([
+            expect.objectContaining({ id: source.id, title: 'Changed elsewhere', body: source.body }),
+        ]);
     });
 
     it('appends tasks independently per category and day, trims titles and returns both categories', async () => {

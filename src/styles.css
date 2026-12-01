@@ -3662,7 +3662,7 @@ div.markdown-task-text {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 14.5px;
+    font-size: 13.5px;
     color: var(--text-soft);
     background: transparent;
     text-align: left;
@@ -3712,6 +3712,97 @@ div.markdown-task-text {
     font-weight: 650;
     letter-spacing: 0.05em;
     text-transform: uppercase;
+}
+.wb-shortcuts {
+    display: grid;
+    gap: 12px;
+    margin: 16px 0 0;
+}
+.wb-shortcuts div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+.wb-shortcuts dd {
+    margin: 0;
+    color: var(--muted);
+    text-align: right;
+}
+.wb-shortcuts kbd {
+    display: inline-block;
+    min-width: 24px;
+    margin: 2px;
+    padding: 3px 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    color: var(--text);
+    background: var(--panel);
+    font: inherit;
+    line-height: 1.2;
+    text-align: center;
+}
+.wb-step-selection {
+    display: grid;
+    gap: 8px;
+    max-height: 45vh;
+    overflow-y: auto;
+    margin: 16px 0;
+}
+.wb-step-selection label {
+    position: relative;
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--hover);
+    cursor: pointer;
+}
+.wb-step-selection label:hover:not([data-disabled]):not([data-selected]) {
+    border-color: var(--border-strong);
+}
+.wb-step-selection label[data-selected] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+.wb-step-selection label[data-disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.wb-step-selection input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+.wb-step-selection label:has(input:focus-visible:not(.pointer-input *)) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.wb-step-selection label span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.wb-step-selection label svg {
+    flex: 0 0 auto;
+    color: var(--accent-bright);
+}
+.wb-step-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+.wb-step-actions .wb-primary-button {
+    min-width: 105px;
+}
+.wb-step-actions .wb-primary-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    filter: none;
 }
 .wb-dot {
     display: inline-block;
@@ -4709,6 +4800,10 @@ div.markdown-task-text {
 .wb-task-list {
     padding: 0 0 40px;
 }
+.wb-task-list .wb-undated-header {
+    top: 0;
+    cursor: default;
+}
 .wb-task-list .wb-month-header {
     top: 0;
 }
@@ -4774,7 +4869,7 @@ div.markdown-task-text {
     padding: 0;
     border: 0;
     display: grid;
-    grid-template-columns: minmax(140px, var(--wb-col-title)) minmax(120px, 1fr) var(--wb-col-tags);
+    grid-template-columns: minmax(0, 1fr) var(--wb-col-tags);
     align-items: center;
     gap: 14px;
     color: inherit;
@@ -4909,6 +5004,9 @@ div.markdown-task-text {
     .wb-resizer[data-side='rail']::after {
         inset: 0 -23px 0 0;
     }
+}
+.entry-dialog[data-iphone] .entry-panel-toggle {
+    display: none;
 }
 @media (max-width: 620px) {
     .wb-topbar {

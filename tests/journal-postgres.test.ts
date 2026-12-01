@@ -6,12 +6,25 @@ import { PostgresIdeasStore } from '../server/store.js';
 import type { GlobalNoteSave, JournalSave } from '../shared/contracts.js';
 import type { TaskMutation } from '../shared/tasks.js';
 
-// Opt-in: runs only against a disposable database whose name ends in _test, for example a local container.
 const url = process.env.TEST_DATABASE_URL;
-const enabled = Boolean(url && new URL(url).pathname.endsWith('_test'));
+if (url) {
+    const target = new URL(url);
+    if (
+        !['localhost', '127.0.0.1'].includes(target.hostname) ||
+        target.pathname !== '/the_workbench_test' ||
+        target.username !== 'workbench_test'
+    ) {
+        throw new Error(
+            'PostgreSQL tests require the local disposable the_workbench_test database and workbench_test role.'
+        );
+    }
+}
+const enabled = Boolean(url);
 const legacyReceiptId = randomUUID();
 const orphanReceiptId = randomUUID();
 const existingIdeaId = randomUUID();
+const existingTaskId = randomUUID();
+const existingTaskReceiptId = randomUUID();
 
 const save = (baseVersion: number, body: string): JournalSave => ({
     kind: 'save',
@@ -89,6 +102,19 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         );
         await pool.query(
             await readFile(new URL('../deploy/postgresql/010_idea_github_issues.sql', import.meta.url), 'utf8')
+        );
+        await pool.query(
+            `INSERT INTO public.tasks (id, task_date, category, title, body, position, created_at, updated_at, version)
+             VALUES ($1, '2026-01-02', 'home', 'Existing task', 'Retained', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1)`,
+            [existingTaskId]
+        );
+        await pool.query(
+            `INSERT INTO public.task_mutations (mutation_id, task_date, outcome)
+             VALUES ($1, '2026-01-02', 'created')`,
+            [existingTaskReceiptId]
+        );
+        await pool.query(
+            await readFile(new URL('../deploy/postgresql/011_undated_tasks.sql', import.meta.url), 'utf8')
         );
         store = new PostgresIdeasStore(pool);
     });
@@ -419,11 +445,118 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         ]);
     });
 
-    it('migrates to schema 9 and passes the readiness probe', async () => {
+    it('moves a task from a date to no date and back, and reorders undated tasks', async () => {
+        const now = '2026-11-02T17:00:00.000Z';
+        const id = randomUUID();
+        const save: Extract<TaskMutation, { kind: 'save' }> = {
+            kind: 'save',
+            mutationId: randomUUID(),
+            id,
+            taskDate: '2026-12-01',
+            category: 'work',
+            title: 'Moving task',
+            body: '',
+            updatedAt: now,
+        };
+        await store.applyTask(save);
+        const cleared = await store.applyTask({
+            ...save,
+            mutationId: randomUUID(),
+            previousTaskDate: save.taskDate,
+            taskDate: null,
+        });
+        expect(cleared).toMatchObject({
+            outcome: 'updated',
+            tasks: [{ id, taskDate: null }],
+            previous: { taskDate: save.taskDate, tasks: [] },
+        });
+        const otherId = randomUUID();
+        await store.applyTask({ ...save, id: otherId, mutationId: randomUUID(), taskDate: null });
+        const reordered = await store.applyTask({
+            kind: 'reorder',
+            mutationId: randomUUID(),
+            taskDate: null,
+            category: 'work',
+            orderedIds: [otherId, id],
+        });
+        expect(reordered.tasks.filter((task) => task.category === 'work').map((task) => task.id)).toEqual([
+            otherId,
+            id,
+        ]);
+        const dated = await store.applyTask({
+            ...save,
+            mutationId: randomUUID(),
+            previousTaskDate: null,
+            taskDate: '2026-12-02',
+        });
+        expect(dated).toMatchObject({
+            outcome: 'updated',
+            tasks: [{ id, taskDate: '2026-12-02' }],
+            previous: { taskDate: null, tasks: [{ id: otherId }] },
+        });
+    });
+
+    it('moves an undated task and splits edited steps atomically with idempotent retries', async () => {
+        const sourceId = randomUUID();
+        const now = '2026-11-02T17:00:00.000Z';
+        await store.applyTask({
+            kind: 'save',
+            mutationId: randomUUID(),
+            id: sourceId,
+            taskDate: null,
+            category: 'home',
+            title: 'Source',
+            body: '- [ ] First\n- [x] Second',
+            updatedAt: now,
+        });
+        const ordered = await store.listTasks();
+        expect(ordered.findIndex((task) => task.id === existingTaskId)).toBeLessThan(
+            ordered.findIndex((task) => task.id === sourceId)
+        );
+        const split: Extract<TaskMutation, { kind: 'split' }> = {
+            kind: 'split',
+            mutationId: randomUUID(),
+            id: randomUUID(),
+            taskDate: '2026-11-04',
+            category: 'home',
+            title: 'New',
+            body: '- [x] Second',
+            sourceId,
+            sourceTaskDate: null,
+            sourceNewTaskDate: '2026-11-03',
+            sourceOriginalTitle: 'Source',
+            sourceTitle: 'Edited source',
+            sourceBody: '- [ ] First\n- [x] Second',
+            sourceEditedBody: '- [ ] Edited first\n- [x] Second',
+            remainingBody: '- [ ] Edited first',
+            updatedAt: now,
+        };
+        expect(await store.applyTask(split)).toMatchObject({
+            outcome: 'created',
+            source: { id: sourceId, taskDate: '2026-11-03', title: 'Edited source', body: '- [ ] Edited first' },
+        });
+        expect((await store.applyTask(split)).outcome).toBe('created');
+        expect((await store.listTasks()).filter((task) => task.id === split.id)).toHaveLength(1);
+        const conflicting = { ...split, mutationId: randomUUID(), id: randomUUID() };
+        expect((await store.applyTask(conflicting)).outcome).toBe('kept');
+        expect((await store.listTasks()).some((task) => task.id === conflicting.id)).toBe(false);
+    });
+
+    it('migrates to schema 10 and passes the readiness probe', async () => {
         const version = await pool.query(
             "SELECT version FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'"
         );
-        expect(version.rows[0].version).toBe(9);
+        expect(version.rows[0].version).toBe(10);
+        expect((await store.listTasks()).find((task) => task.id === existingTaskId)).toMatchObject({
+            taskDate: '2026-01-02',
+            title: 'Existing task',
+            body: 'Retained',
+        });
+        const receipt = await pool.query(
+            'SELECT has_previous, previous_task_date FROM public.task_mutations WHERE mutation_id = $1',
+            [existingTaskReceiptId]
+        );
+        expect(receipt.rows[0]).toMatchObject({ has_previous: false, previous_task_date: null });
         await expect(store.ready()).resolves.toBeUndefined();
     });
 

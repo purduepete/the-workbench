@@ -68,7 +68,7 @@ export function createApp(options: {
     // This parser runs first, so the 64kb parser below skips the already-parsed body on this route only.
     app.use('/api/journal/mutations', express.json({ limit: '1mb' }));
     app.use('/api/global-notes/mutations', express.json({ limit: '1mb' }));
-    app.use('/api/tasks/mutations', express.json({ limit: '1mb' }));
+    app.use('/api/tasks/mutations', express.json({ limit: '4mb' }));
     // Base64 inflates a 10 MiB image by a third, so uploads need more room than the 64kb default.
     app.post('/api/images', express.json({ limit: '15mb' }));
     app.use(express.json({ limit: '64kb' }));
@@ -219,8 +219,8 @@ export function createApp(options: {
         const tasks = (await options.store.listTasks()).filter(
             (task) =>
                 (includeDeleted === 'true' || !task.deleted) &&
-                (from === undefined || task.taskDate >= from) &&
-                (to === undefined || task.taskDate <= to) &&
+                (from === undefined || (task.taskDate !== null && task.taskDate >= from)) &&
+                (to === undefined || (task.taskDate !== null && task.taskDate <= to)) &&
                 (category === undefined || task.category === category)
         );
         res.json({ tasks });

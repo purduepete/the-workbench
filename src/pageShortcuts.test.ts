@@ -16,8 +16,9 @@ const key = (value: string, extra: Partial<Parameters<typeof shortcutRoute>[0]> 
 const noDialog = { querySelector: () => null } as unknown as Document;
 
 describe('page shortcuts', () => {
-    it('opens Ideas, Notes and Tasks with I, N and T in either case', () => {
-        expect(shortcutRoute(key('i'), noDialog)).toBe('/ideas');
+    it('opens Solutions, Notes and Tasks with S, N and T in either case', () => {
+        expect(shortcutRoute(key('s'), noDialog)).toBe('/ideas');
+        expect(shortcutRoute(key('i'), noDialog)).toBeNull();
         expect(shortcutRoute(key('N'), noDialog)).toBe('/notes');
         expect(shortcutRoute(key('t'), noDialog)).toBe('/tasks');
         expect(shortcutRoute(key('x'), noDialog)).toBeNull();

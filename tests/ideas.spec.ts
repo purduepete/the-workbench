@@ -385,8 +385,10 @@ for (const device of [
         await expect(device.touch ? dialog : title).toBeFocused();
         if (device.touch) {
             await expect(page.locator('html')).not.toHaveAttribute('data-idea-input-focused', 'true');
-            // Tab passes the header's Save, properties toggle and Close (in that order) before the title.
-            for (let press = 0; press < 4; press += 1) await page.keyboard.press('Tab');
+            const toggle = dialog.getByRole('button', { name: /^(Show|Hide) properties$/ });
+            if (device.name === 'iPhone') await expect(toggle).toBeHidden();
+            for (let press = 0; press < (device.name === 'iPhone' ? 3 : 4); press += 1)
+                await page.keyboard.press('Tab');
             await expect(title).toBeFocused();
         }
         await title.click();
@@ -453,7 +455,8 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await page.reload();
     await openEntry(page, 'Sketch a reading nook');
     await expect(reader(page).getByText('Use the corner by the window and add a lamp.')).toBeVisible();
-    await reader(page).getByRole('button', { name: 'Pin', exact: true }).click();
+    await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByLabel('Reader actions').getByRole('button', { name: 'Pin', exact: true }).click();
     await expect(rail(page).getByRole('button', { name: /^Pinned(\s|$)/ })).toContainText('1');
 
     await rail(page).getByRole('button', { name: 'home', exact: true }).click();

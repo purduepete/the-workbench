@@ -1,6 +1,6 @@
 import type { Route } from './useRoute';
 
-const SHORTCUTS: Record<string, Route> = { i: '/ideas', n: '/notes', t: '/tasks' };
+const SHORTCUTS: Record<string, Route> = { s: '/ideas', n: '/notes', t: '/tasks' };
 
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'repeat' | 'defaultPrevented'> & {
     target: EventTarget | null;
@@ -19,7 +19,7 @@ const isEditable = (target: EventTarget | null) => {
     );
 };
 
-/** The page an I, N or T key press opens, or null while typing, in a dialog, or with a modifier held. */
+/** The page an S, N or T key press opens, or null while typing, in a dialog, or with a modifier held. */
 export function shortcutRoute(event: ShortcutEvent, doc: Pick<Document, 'querySelector'> = document): Route | null {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return null;
     const route = SHORTCUTS[event.key.toLowerCase()];

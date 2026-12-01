@@ -1,20 +1,21 @@
 import { taskMutationSchema } from '../shared/tasks';
-import type { ServerTask, TaskCategory, TaskMutation, TaskMutationResponse } from '../shared/tasks';
+import type { ServerTask, TaskCategory, TaskMutation, TaskMutationResponse, TaskSplitMutation } from '../shared/tasks';
 
 export const TASKS_STORAGE_KEY = 'the-workbench.tasks-sync';
 export type TaskOutboxEntry = TaskMutation & { attempted: boolean };
 export interface TasksState {
     server: ServerTask[];
     outbox: TaskOutboxEntry[];
+    conflicts?: TaskSplitMutation[];
 }
 export const emptyTasksState = (): TasksState => ({ server: [], outbox: [] });
 export const compareTasks = (a: ServerTask, b: ServerTask) =>
-    b.taskDate.localeCompare(a.taskDate) ||
+    (b.taskDate ?? '').localeCompare(a.taskDate ?? '') ||
     a.category.localeCompare(b.category) ||
     a.position - b.position ||
     a.id.localeCompare(b.id);
 
-const nextPosition = (tasks: Iterable<ServerTask>, date: string, category: TaskCategory, id: string) =>
+const nextPosition = (tasks: Iterable<ServerTask>, date: string | null, category: TaskCategory, id: string) =>
     Math.max(
         -1,
         ...[...tasks]
@@ -50,8 +51,49 @@ export function localTasks(state: TasksState): ServerTask[] {
             });
             continue;
         }
+        if (change.kind === 'split') {
+            const source = tasks.get(change.sourceId);
+            if (
+                tasks.has(change.id) ||
+                !source ||
+                source.deleted ||
+                source.taskDate !== change.sourceTaskDate ||
+                source.category !== change.category ||
+                source.title !== change.sourceOriginalTitle ||
+                source.body !== change.sourceBody
+            )
+                continue;
+            tasks.set(source.id, {
+                ...source,
+                title: change.sourceTitle,
+                taskDate: change.sourceNewTaskDate,
+                position:
+                    source.taskDate === change.sourceNewTaskDate
+                        ? source.position
+                        : nextPosition(tasks.values(), change.sourceNewTaskDate, source.category, source.id),
+                body: change.remainingBody,
+                updatedAt: change.updatedAt,
+            });
+            tasks.set(change.id, {
+                id: change.id,
+                taskDate: change.taskDate,
+                category: change.category,
+                title: change.title,
+                body: change.body,
+                completed: false,
+                position: nextPosition(tasks.values(), change.taskDate, change.category, change.id),
+                deleted: false,
+                createdAt: change.updatedAt,
+                updatedAt: change.updatedAt,
+                version: 0,
+            });
+            continue;
+        }
         const current = tasks.get(change.id);
-        if (current && (current.deleted || current.taskDate !== change.taskDate)) continue;
+        const expectedDate =
+            change.kind === 'save' && change.previousTaskDate !== undefined ? change.previousTaskDate : change.taskDate;
+        if (current && (current.deleted || current.taskDate !== expectedDate)) continue;
+        if (!current && change.kind === 'save' && change.previousTaskDate !== undefined) continue;
         if (change.kind === 'save') {
             tasks.set(change.id, {
                 id: change.id,
@@ -61,7 +103,7 @@ export function localTasks(state: TasksState): ServerTask[] {
                 body: change.body,
                 completed: current?.completed ?? false,
                 position:
-                    current?.category === change.category
+                    current?.category === change.category && current.taskDate === change.taskDate
                         ? current.position
                         : nextPosition(tasks.values(), change.taskDate, change.category, change.id),
                 deleted: false,
@@ -81,6 +123,7 @@ export function localTasks(state: TasksState): ServerTask[] {
 const sameTarget = (a: TaskMutation, b: TaskMutation) =>
     a.kind === b.kind &&
     a.taskDate === b.taskDate &&
+    (a.kind !== 'save' || b.kind !== 'save' || a.previousTaskDate === b.previousTaskDate) &&
     (a.kind === 'reorder' && b.kind === 'reorder'
         ? a.category === b.category
         : 'id' in a && 'id' in b && a.id === b.id);
@@ -104,9 +147,31 @@ export function markTaskAttempted(state: TasksState, mutationId: string): TasksS
 }
 
 export function acknowledgeTask(state: TasksState, mutationId: string, response: TaskMutationResponse): TasksState {
+    const failed = state.outbox.find((entry) => entry.mutationId === mutationId);
+    let conflicts = state.conflicts;
+    if (response.outcome === 'kept' && failed?.kind === 'split') {
+        const { attempted: _attempted, ...split } = failed;
+        conflicts = [...(conflicts ?? []), split];
+    }
     return {
-        server: [...state.server.filter((task) => task.taskDate !== response.taskDate), ...response.tasks],
+        ...state,
+        server: [
+            ...state.server.filter(
+                (task) =>
+                    task.taskDate !== response.taskDate &&
+                    task.taskDate !== response.previous?.taskDate &&
+                    task.id !== response.source?.id
+            ),
+            ...response.tasks,
+            ...(response.previous?.tasks ?? []),
+            ...(response.source &&
+            response.source.taskDate !== response.taskDate &&
+            response.source.taskDate !== response.previous?.taskDate
+                ? [response.source]
+                : []),
+        ],
         outbox: state.outbox.filter((entry) => entry.mutationId !== mutationId),
+        ...(conflicts ? { conflicts } : {}),
     };
 }
 
@@ -114,7 +179,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export const isServerTask = (value: unknown): value is ServerTask =>
     isObject(value) &&
     typeof value.id === 'string' &&
-    typeof value.taskDate === 'string' &&
+    (typeof value.taskDate === 'string' || value.taskDate === null) &&
     (value.category === 'home' || value.category === 'work') &&
     typeof value.title === 'string' &&
     typeof value.body === 'string' &&
@@ -132,9 +197,18 @@ export const isServerTask = (value: unknown): value is ServerTask =>
 export const isTaskMutationResponse = (value: unknown): value is TaskMutationResponse =>
     isObject(value) &&
     ['created', 'updated', 'completed', 'deleted', 'reordered', 'kept'].includes(String(value.outcome)) &&
-    typeof value.taskDate === 'string' &&
+    (typeof value.taskDate === 'string' || value.taskDate === null) &&
     Array.isArray(value.tasks) &&
-    value.tasks.every((task: unknown) => isServerTask(task) && task.taskDate === value.taskDate);
+    value.tasks.every((task: unknown) => isServerTask(task) && task.taskDate === value.taskDate) &&
+    (value.source === undefined || isServerTask(value.source)) &&
+    (value.previous === undefined ||
+        (isObject(value.previous) &&
+            (typeof value.previous.taskDate === 'string' || value.previous.taskDate === null) &&
+            Array.isArray(value.previous.tasks) &&
+            value.previous.tasks.every(
+                (task: unknown) =>
+                    isServerTask(task) && task.taskDate === (value.previous as { taskDate: string | null }).taskDate
+            )));
 
 export function readTasksState(): { state: TasksState; error: string | null } {
     try {
@@ -158,7 +232,18 @@ export function readTasksState(): { state: TasksState; error: string | null } {
                 return { state: emptyTasksState(), error: 'Saved task changes have an unexpected format.' };
             outbox.push({ ...parsed.data, attempted });
         }
-        return { state: { server: value.server, outbox }, error: null };
+        const conflicts: TaskSplitMutation[] = [];
+        if (value.conflicts !== undefined) {
+            if (!Array.isArray(value.conflicts))
+                return { state: emptyTasksState(), error: 'Saved task recoveries have an unexpected format.' };
+            for (const entry of value.conflicts) {
+                const parsed = taskMutationSchema.safeParse(entry);
+                if (!parsed.success || parsed.data.kind !== 'split')
+                    return { state: emptyTasksState(), error: 'Saved task recoveries have an unexpected format.' };
+                conflicts.push(parsed.data);
+            }
+        }
+        return { state: { server: value.server, outbox, ...(conflicts.length ? { conflicts } : {}) }, error: null };
     } catch {
         return { state: emptyTasksState(), error: 'Saved tasks could not be read from browser storage.' };
     }

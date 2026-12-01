@@ -20,6 +20,12 @@ async function readerAction(page: Page, name: string) {
     await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByLabel('Reader actions').getByRole('button', { name, exact: true }).click();
 }
+async function expectReaderAction(page: Page, name: string) {
+    const trigger = reader(page).getByRole('button', { name: 'More actions', exact: true });
+    await trigger.click();
+    await expect(page.getByLabel('Reader actions').getByRole('button', { name, exact: true })).toBeVisible();
+    await trigger.click();
+}
 
 // On a phone an open reader covers the list and header, so close it before opening another row or the New button.
 async function backToList(page: Page) {
@@ -47,8 +53,8 @@ for (const theme of ['midnight', 'light']) {
         await saveEntry(page);
 
         await openEntry(page, title);
-        await reader(page).getByRole('button', { name: 'Pin', exact: true }).click();
-        await expect(reader(page).getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
+        await readerAction(page, 'Pin');
+        await expectReaderAction(page, 'Unpin');
         await readerAction(page, 'Duplicate');
         const draft = entryDialog(page, 'New solution');
         await expect(draft).toBeVisible();
@@ -60,7 +66,7 @@ for (const theme of ['midnight', 'light']) {
         await expect(draft.getByRole('button', { name: 'Status: In progress', exact: true })).toBeVisible();
         await expect(draft.getByRole('button', { name: /^Delete/ })).toHaveCount(0);
         await closeDialog(draft);
-        await expect(reader(page).getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
+        await expectReaderAction(page, 'Unpin');
 
         await readerAction(page, 'Duplicate');
         await expect(draft).toBeVisible();
@@ -68,10 +74,10 @@ for (const theme of ['midnight', 'light']) {
         await saveEntry(page);
         await backToList(page);
         await openEntry(page, `Copied ${theme}`);
-        await expect(reader(page).getByRole('button', { name: 'Pin', exact: true })).toBeVisible();
+        await expectReaderAction(page, 'Pin');
         await backToList(page);
         await openEntry(page, title);
-        await expect(reader(page).getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
+        await expectReaderAction(page, 'Unpin');
 
         await page.reload();
         const copyEditor = await openEntryEditor(page, `Copied ${theme}`);

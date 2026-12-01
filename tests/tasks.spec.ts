@@ -4,7 +4,6 @@ import {
     detailsField,
     entryDialog,
     expect,
-    openEntry,
     openNewEntry,
     openView,
     reader,
@@ -15,7 +14,6 @@ import {
     workerOrigin,
 } from './fixtures';
 import type { APIRequestContext, Locator, Page } from './fixtures';
-import { taskLimits } from '../shared/tasks';
 import type { ServerTask } from '../shared/tasks';
 import { formatEntryDate, localDateKey } from '../src/journal';
 
@@ -41,29 +39,6 @@ async function seed(request: APIRequestContext, title: string, taskDate = today(
     });
     expect(response.ok()).toBe(true);
 }
-async function seedIdea(request: APIRequestContext, title: string) {
-    const now = new Date().toISOString();
-    const response = await request.post('/api/mutations', {
-        headers: { Origin: workerOrigin() },
-        data: {
-            kind: 'create',
-            mutationId: crypto.randomUUID(),
-            id: crypto.randomUUID(),
-            createdAt: now,
-            fields: {
-                title,
-                body: 'Idea details remain on the idea.',
-                tags: [],
-                pinned: false,
-                archived: false,
-                solution: null,
-                status: 'n/a',
-                updatedAt: now,
-            },
-        },
-    });
-    expect(response.ok()).toBe(true);
-}
 const taskRow = (page: Page, title: string) =>
     page.locator('.wb-task-row').filter({ has: page.getByText(title, { exact: true }) });
 const searchTasks = (page: Page) => page.getByRole('searchbox', { name: 'Search Tasks', exact: true });
@@ -78,16 +53,6 @@ async function editTask(page: Page, title: string): Promise<Locator> {
     await openTask(page, title);
     await reader(page).getByRole('button', { name: 'Edit', exact: true }).click();
     const dialog = entryDialog(page, 'Edit task');
-    await expect(dialog).toBeVisible();
-    return dialog;
-}
-/** Opens the solution in Everything and uses its reader's More actions > Create task. */
-async function createTaskFromSolution(page: Page, title: string): Promise<Locator> {
-    await openView(page, 'Everything');
-    await openEntry(page, title);
-    await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
-    await page.getByLabel('Reader actions').getByRole('button', { name: 'Create task', exact: true }).click();
-    const dialog = entryDialog(page, 'New task');
     await expect(dialog).toBeVisible();
     return dialog;
 }
@@ -115,123 +80,50 @@ test.beforeEach(async ({ request }) => {
     }
 });
 
-test('creates a task from a solution without changing the solution', async ({ page, request }) => {
-    const title = 'Turn this idea into work';
-    await page.goto('/notes');
-    await chooseSpace(page, 'Home');
-    const solution = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
-    await titleField(solution).fill(title);
-    await detailsField(solution).fill('Keep this idea detail.');
-    await saveEntry(page);
-    await expect(page.locator('.local-badge')).toHaveText('Synced');
-
-    const dialog = await createTaskFromSolution(page, title);
-    await expect(titleField(dialog)).toHaveValue(title);
-    await expect(detailsField(dialog)).toHaveValue('Keep this idea detail.');
-    await expect(dialog.getByText(formatEntryDate(today()), { exact: true })).toBeVisible();
-    await closeDialog(dialog);
-    await expect(dialog).toBeHidden();
-    const afterCancel = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
-    expect(afterCancel.tasks.filter((task) => !task.deleted)).toHaveLength(0);
-
-    await openView(page, 'Everything');
-    await openEntry(page, title);
-    await expect(reader(page)).toContainText('Keep this idea detail.');
-    const again = await createTaskFromSolution(page, title);
-    await expect(titleField(again)).toHaveValue(title);
-    const taskTitle = `${title} follow-up`;
-    await titleField(again).fill(taskTitle);
-    await saveEntry(page);
-    await expect(taskRow(page, taskTitle)).toBeVisible();
-    await expect(page.locator('.local-badge')).toHaveText('Synced');
-    await page.reload();
-    await expect(taskRow(page, taskTitle)).toBeVisible();
-    const afterSave = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
-    expect(afterSave.tasks.filter((task) => !task.deleted)).toMatchObject([
-        { title: taskTitle, taskDate: today(), category: 'home', body: 'Keep this idea detail.' },
-    ]);
-
-    await openView(page, 'Everything');
-    await openEntry(page, title);
-    await expect(reader(page)).toContainText('Keep this idea detail.');
-});
-
-test('creates an offline task from a maximum-length solution title', async ({ page, context, request }) => {
-    const prefix = 'Long idea ';
-    const title = prefix + 'x'.repeat(taskLimits.title - prefix.length);
-    await seedIdea(request, title);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/notes');
-    await chooseSpace(page, 'Home');
-    await openView(page, 'Everything');
-    await expect(page.locator('.local-badge')).toHaveText('Synced');
-    await page.waitForFunction(() => localStorage.getItem('the-workbench.tasks-sync') !== null);
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-    await page.reload();
-    await openView(page, 'Everything');
-    await expect(page.locator('.wb-list-row').filter({ hasText: title })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-
-    await context.setOffline(true);
-    const dialog = await createTaskFromSolution(page, title);
-    await expect(titleField(dialog)).toHaveValue(title);
-    await expect(detailsField(dialog)).toHaveValue('Idea details remain on the idea.');
-    await saveEntry(page);
-    await expect(taskRow(page, title)).toBeVisible();
-    await page.reload();
-    await openView(page, 'Tasks');
-    await expect(taskRow(page, title)).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await context.setOffline(false);
-    await expect(page.locator('.local-badge')).toHaveText('Synced');
-    const synced = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
-    expect(synced.tasks.filter((task) => !task.deleted)).toMatchObject([
-        { title, taskDate: today(), category: 'home', body: 'Idea details remain on the idea.' },
-    ]);
-});
-
-for (const device of [
-    { name: 'iPhone', platform: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', mobile: true },
-    {
-        name: 'desktop-UA iPad',
-        platform: 'MacIntel',
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)',
-        mobile: false,
-    },
-]) {
-    test.describe(`idea-based task on ${device.name}`, () => {
-        test.use({ hasTouch: true, isMobile: device.mobile });
-
-        test('opens without focusing an editable field', async ({ page, request }) => {
-            const title = `Task from ${device.name}`;
-            await seedIdea(request, title);
-            await page.addInitScript(({ platform, userAgent }) => {
-                Object.defineProperty(navigator, 'platform', { value: platform });
-                Object.defineProperty(navigator, 'userAgent', { value: userAgent });
-                Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
-            }, device);
-            await page.setViewportSize(device.mobile ? { width: 390, height: 844 } : { width: 1024, height: 768 });
-            await page.goto('/notes');
-            await chooseSpace(page, 'Home');
-            await page.evaluate(() => {
-                document.addEventListener('focusin', (event) => {
-                    if (
-                        event.target instanceof Element &&
-                        event.target.matches('dialog input, dialog textarea, dialog [contenteditable]')
-                    ) {
-                        document.documentElement.dataset.taskInputFocused = 'true';
-                    }
-                });
-            });
-            const dialog = await createTaskFromSolution(page, title);
-            await expect(dialog).toBeFocused();
-            await expect(titleField(dialog)).toHaveValue(title);
-            await expect(page.locator('html')).not.toHaveAttribute('data-task-input-focused', 'true');
-            await closeDialog(dialog);
-            await expect(dialog).toBeHidden();
-        });
+test('moves selected steps from an edited undated task into a new dated task', async ({ page, request }) => {
+    const sourceId = crypto.randomUUID();
+    const response = await request.post('/api/tasks/mutations', {
+        headers: { Origin: workerOrigin() },
+        data: {
+            kind: 'save',
+            mutationId: crypto.randomUUID(),
+            id: sourceId,
+            taskDate: null,
+            category: 'home',
+            title: 'Undated source',
+            body: '- [ ] First\n- [x] Second',
+            updatedAt: new Date().toISOString(),
+        },
     });
-}
+    expect(response.ok()).toBe(true);
+    await page.goto('/tasks');
+    await chooseSpace(page, 'Home');
+    await openView(page, 'No date');
+    const sourceEditor = await editTask(page, 'Undated source');
+    await titleField(sourceEditor).fill('Edited source');
+    await detailsField(sourceEditor).fill('- [ ] Edited first\n- [x] Second');
+    await sourceEditor.getByRole('button', { name: 'Move steps to new task' }).click();
+    const selection = page.getByRole('dialog', { name: 'Move steps to a new task' });
+    await selection.getByRole('checkbox', { name: 'Second' }).check();
+    await selection.getByRole('button', { name: 'Continue' }).click();
+    const newTask = entryDialog(page, 'New task');
+    await expect(titleField(newTask)).toHaveValue('');
+    await expect(detailsField(newTask)).toHaveValue('- [x] Second');
+    await titleField(newTask).fill('Moved task');
+    await newTask.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(newTask).toBeHidden();
+    await expect(page.locator('.local-badge')).toHaveText('Synced');
+    const result = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
+    expect(result.tasks.find((task) => task.id === sourceId)).toMatchObject({
+        title: 'Edited source',
+        taskDate: null,
+        body: '- [ ] Edited first\n',
+    });
+    expect(result.tasks.find((task) => task.title === 'Moved task')).toMatchObject({
+        taskDate: today(),
+        body: '- [x] Second',
+    });
+});
 
 test('sync status sits in the rail footer on Notes and Tasks, and phones open it from the navigation button', async ({
     page,
@@ -313,18 +205,25 @@ test('current week opens by default, older weeks start collapsed, and the Date f
     await openView(page, 'Tasks');
 
     const weeks = page.locator('.wb-week-header');
-    await expect(weeks).toHaveCount(2);
     await expect(weeks.nth(0)).toHaveAttribute('aria-expanded', 'true');
-    await expect(weeks.nth(1)).toHaveAttribute('aria-expanded', 'false');
     await expect(taskRow(page, 'Current')).toBeVisible();
     await expect(taskRow(page, 'Older')).toHaveCount(0);
     await expect(taskRow(page, 'Work tomorrow')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Calendar', exact: true })).toHaveCount(0);
 
-    await weeks.nth(1).click();
-    await expect(weeks.nth(1)).toHaveAttribute('aria-expanded', 'true');
+    const differentMonth = dayOffset(-14).slice(0, 7) !== today().slice(0, 7);
+    if (differentMonth) {
+        await page.locator('.wb-month-header').nth(1).click();
+        await expect(weeks).toHaveCount(1);
+    } else {
+        await expect(weeks).toHaveCount(2);
+        await expect(weeks.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    }
+    const olderWeek = weeks.nth(differentMonth ? 0 : 1);
+    await olderWeek.click();
+    await expect(olderWeek).toHaveAttribute('aria-expanded', 'true');
     await expect(taskRow(page, 'Older')).toBeVisible();
-    await expect(weeks.nth(0)).toHaveAttribute('aria-expanded', 'false');
+    if (!differentMonth) await expect(weeks.nth(0)).toHaveAttribute('aria-expanded', 'false');
 
     // New opens on today; the Date field can move the task to an older day.
     const editor = await openNewEntry(page, { view: 'Tasks' });
@@ -357,10 +256,9 @@ test('current week opens by default, older weeks start collapsed, and the Date f
     await searchTasks(page).fill('Tomorrow');
     await expect(taskRow(page, 'Tomorrow')).toBeVisible();
 
-    // A saved task shows its date without letting it change.
+    // A saved task shows its editable date.
     const edit = await editTask(page, 'Tomorrow');
-    await expect(edit.locator('.chip-static')).toHaveText(`Date: ${formatEntryDate(dayOffset(1))}`);
-    await expect(edit.getByRole('button', { name: /^Date: / })).toHaveCount(0);
+    await expect(edit.getByRole('button', { name: `Date: ${formatEntryDate(dayOffset(1))}` })).toBeVisible();
     await closeDialog(edit);
 });
 

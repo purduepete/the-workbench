@@ -7,6 +7,48 @@ import type { Root, RootContent } from 'mdast';
 const taskMarker = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[( |x|X)\]/;
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 
+export interface MarkdownTaskItem {
+    start: number;
+    end: number;
+    text: string;
+}
+
+export function markdownTaskItems(body: string): MarkdownTaskItem[] {
+    const items: MarkdownTaskItem[] = [];
+    const visit = (node: Root | RootContent) => {
+        if (node.type === 'listItem' && typeof node.checked === 'boolean') {
+            const offset = node.position?.start.offset;
+            const end = node.position?.end.offset;
+            if (offset === undefined || end === undefined) throw new Error('Checklist item has no source position.');
+            const start = body.lastIndexOf('\n', offset - 1) + 1;
+            const text = body.slice(start, end);
+            const newlineLength = body.slice(end, end + 2) === '\r\n' ? 2 : body[end] === '\n' ? 1 : 0;
+            items.push({ start, end: end + newlineLength, text });
+        }
+        if ('children' in node) node.children.forEach(visit);
+    };
+    visit(markdownParser.parse(body));
+    return items;
+}
+
+export function splitMarkdownTasks(body: string, selected: MarkdownTaskItem[]) {
+    const ordered = [...selected].sort((a, b) => a.start - b.start);
+    if (ordered.some((item, index) => index > 0 && item.start < ordered[index - 1].end))
+        throw new Error('Choose a parent checklist item or its nested items, not both.');
+    let remaining = body;
+    for (const item of [...ordered].reverse()) remaining = remaining.slice(0, item.start) + remaining.slice(item.end);
+    const moved = ordered
+        .map(({ text }) => {
+            const prefix = /^([ \t]*(?:>[ \t]*)*)/.exec(text)?.[1] ?? '';
+            return text
+                .split('\n')
+                .map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line))
+                .join('\n');
+        })
+        .join('\n');
+    return { remaining, moved };
+}
+
 /**
  * Sets the checkbox of the Markdown task item that starts on the line containing `offset`.
  * Returns the new body, or null when that line is not a task item (the body changed underneath).

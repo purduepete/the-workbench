@@ -14,7 +14,7 @@ import { taskCategories, taskLimits } from '../shared/tasks';
 import type { ServerTask, TaskCategory } from '../shared/tasks';
 import { DateField } from './CalendarDialog';
 import { SelectField } from './SelectField';
-import { formatEntryDate, weekStart } from './journal';
+import { formatEntryDate, localDateKey, weekStart } from './journal';
 import { PageLoading } from './Loading';
 import { NoteGroup } from './NoteGroup';
 import { readTaskCategory, writeTaskCategory } from './tasksSync';
@@ -30,11 +30,11 @@ import { useDetailsHover } from './useDetailsHover';
 
 export interface TaskEditorTarget {
     id: string;
-    taskDate: string;
+    taskDate: string | null;
     initialTitle?: string;
     initialBody?: string;
 }
-export type TaskInput = { id: string; taskDate: string; category: TaskCategory; title: string; body: string };
+export type TaskInput = { id: string; taskDate: string | null; category: TaskCategory; title: string; body: string };
 
 function TaskCategories<T extends TaskSection>({
     value,
@@ -109,7 +109,7 @@ export function TaskDialog({
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const [section, setSection] = useState(task?.category ?? category);
     // A new task can be filed under any day; a saved task keeps its date.
-    const [taskDate, setTaskDate] = useState(task?.taskDate ?? target.taskDate);
+    const [taskDate, setTaskDate] = useState<string | null>(task ? task.taskDate : target.taskDate);
     const [error, setError] = useState<string | null>(null);
     const [confirmingDelete, setConfirmingDelete] = useState(false);
     const initialTitle = task?.title ?? target.initialTitle ?? '';
@@ -213,7 +213,13 @@ export function TaskDialog({
                             onChange={(value) => setSection(value as TaskCategory)}
                         />
                     )}
-                    <DateField label="Date" value={taskDate} onChange={task ? undefined : setTaskDate} />
+                    <DateField
+                        label="Date"
+                        value={taskDate ?? localDateKey()}
+                        empty={taskDate === null}
+                        onChange={setTaskDate}
+                        onClear={() => setTaskDate(null)}
+                    />
                 </div>
                 <MarkdownNoteEditor
                     label="Details"
@@ -451,13 +457,13 @@ export function TasksPage({
     );
     const weeks = new Map<string, Map<string, ServerTask[]>>();
     for (const task of visible) {
-        const week = weekStart(task.taskDate);
+        const week = task.taskDate ? weekStart(task.taskDate) : '';
         if (!weeks.has(week)) weeks.set(week, new Map());
         const days = weeks.get(week);
         if (!days) continue;
-        const list = days.get(task.taskDate) ?? [];
+        const list = days.get(task.taskDate ?? '') ?? [];
         list.push(task);
-        days.set(task.taskDate, list);
+        days.set(task.taskDate ?? '', list);
     }
     const currentTask = tasks.tasks.find((task) => task.id === editingTask?.id);
     const editTask = (task: ServerTask) => setEditingTask({ id: task.id, taskDate: task.taskDate });
@@ -522,7 +528,7 @@ export function TasksPage({
                                     <NoteGroup
                                         key={key}
                                         id={`tasks-${key}`}
-                                        title={`Week of ${formatEntryDate(week)}`}
+                                        title={week ? `Week of ${formatEntryDate(week)}` : 'No date'}
                                         count={[...days.values()].reduce((count, list) => count + list.length, 0)}
                                         item="task"
                                         expanded={expandedWeeks[key] ?? week === weekStart(today)}
@@ -534,19 +540,32 @@ export function TasksPage({
                                             <section
                                                 key={date}
                                                 className="task-day journal-day"
-                                                aria-label={`Tasks for ${formatEntryDate(date)}`}
+                                                aria-label={
+                                                    date ? `Tasks for ${formatEntryDate(date)}` : 'Tasks without a date'
+                                                }
                                             >
                                                 <div className="task-day-heading journal-day-heading">
                                                     <h4>
-                                                        <time dateTime={date}>{formatEntryDate(date)}</time>
+                                                        {date ? (
+                                                            <time dateTime={date}>{formatEntryDate(date)}</time>
+                                                        ) : (
+                                                            'No date'
+                                                        )}
                                                     </h4>
                                                     {date === today && <span className="card-label">Today</span>}
                                                     <button
                                                         type="button"
                                                         className="icon-button journal-day-add"
-                                                        aria-label={`Add a task for ${formatEntryDate(date)}`}
+                                                        aria-label={
+                                                            date
+                                                                ? `Add a task for ${formatEntryDate(date)}`
+                                                                : 'Add a task without a date'
+                                                        }
                                                         onClick={() =>
-                                                            setEditingTask({ id: crypto.randomUUID(), taskDate: date })
+                                                            setEditingTask({
+                                                                id: crypto.randomUUID(),
+                                                                taskDate: date || null,
+                                                            })
                                                         }
                                                     >
                                                         <Plus size={12} aria-hidden="true" />
@@ -570,7 +589,7 @@ export function TasksPage({
                                                     }}
                                                     onReorder={(ids) => {
                                                         if (displayedCategory !== 'all')
-                                                            tasks.reorder(date, displayedCategory, ids);
+                                                            tasks.reorder(date || null, displayedCategory, ids);
                                                     }}
                                                 />
                                             </section>
@@ -611,7 +630,7 @@ export function TasksPage({
                             setQuery('');
                             setExpandedWeeks((current) => ({
                                 ...current,
-                                [`${value.category}-${weekStart(value.taskDate)}`]: true,
+                                [`${value.category}-${value.taskDate ? weekStart(value.taskDate) : ''}`]: true,
                             }));
                         }
                         return error;

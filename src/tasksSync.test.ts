@@ -136,6 +136,51 @@ describe('task offline projection', () => {
         expect(localTasks(state).find((value) => value.id === task.id)?.completed).toBe(true);
     });
 
+    it('projects a split and reconciles the source in a third date group', () => {
+        const source = row(0, { body: '- [ ] First\n- [x] Second' });
+        const mutation: Extract<TaskMutation, { kind: 'split' }> = {
+            kind: 'split',
+            mutationId: crypto.randomUUID(),
+            id: crypto.randomUUID(),
+            taskDate: '2026-10-31',
+            category: source.category,
+            title: 'New',
+            body: '- [x] Second',
+            sourceId: source.id,
+            sourceTaskDate: date,
+            sourceNewTaskDate: '2026-10-30',
+            sourceOriginalTitle: source.title,
+            sourceTitle: 'Edited',
+            sourceBody: source.body,
+            sourceEditedBody: source.body,
+            remainingBody: '- [ ] First',
+            updatedAt: timestamp,
+        };
+        const state = queueTaskMutation({ server: [source], outbox: [] }, mutation);
+        const projected = localTasks(state);
+        const movedSource = projected.find((task) => task.id === source.id)!;
+        const created = projected.find((task) => task.id === mutation.id)!;
+        expect(movedSource).toMatchObject({ title: 'Edited', taskDate: '2026-10-30', body: '- [ ] First' });
+        const acknowledged = acknowledgeTask(state, mutation.mutationId, {
+            outcome: 'created',
+            taskDate: mutation.taskDate,
+            tasks: [created],
+            previous: { taskDate: date, tasks: [] },
+            source: movedSource,
+        });
+        expect(localTasks(acknowledged)).toEqual(projected);
+        const conflict = acknowledgeTask(state, mutation.mutationId, {
+            outcome: 'kept',
+            taskDate: mutation.taskDate,
+            tasks: [],
+            previous: { taskDate: date, tasks: [source] },
+            source,
+        });
+        expect(conflict.outbox).toHaveLength(0);
+        expect(conflict.conflicts).toEqual([mutation]);
+        expect(localTasks(conflict)).toEqual([source]);
+    });
+
     it('validates mutation outcomes and same-day response rows', () => {
         expect(isTaskMutationResponse({ outcome: 'created', taskDate: date, tasks: [row()] })).toBe(true);
         expect(isTaskMutationResponse({ outcome: 'unknown', taskDate: date, tasks: [] })).toBe(false);

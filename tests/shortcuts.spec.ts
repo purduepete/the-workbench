@@ -7,7 +7,7 @@ test('the home page is Notes', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 });
 
-test('I, N and T switch pages, but not while typing or in a dialog', async ({ page }) => {
+test('S, N and T switch pages, but not while typing or in a dialog', async ({ page }) => {
     await page.goto('/notes');
     await chooseSpace(page, 'Home');
     await page.goto('/ideas');
@@ -16,7 +16,7 @@ test('I, N and T switch pages, but not while typing or in a dialog', async ({ pa
     await expect(page).toHaveURL(/\/notes$/);
     await page.keyboard.press('t');
     await expect(page).toHaveURL(/\/tasks$/);
-    await page.keyboard.press('i');
+    await page.keyboard.press('s');
     await expect(page).toHaveURL(/\/ideas$/);
 
     const search = page.getByRole('searchbox');

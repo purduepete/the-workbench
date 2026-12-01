@@ -8,12 +8,16 @@ Sync errors reveal the header and prompt immediately. Refreshes keep the shell v
 Reduced motion removes the entrance animation.
 
 The Workbench keeps ideas with tags, pins, search and archive alongside date-grouped notes and Home/Work tasks.
+Everything includes tasks in the current space, using the Tasks view's completed-task filter.
+Tasks may be undated, and their dates can be changed or cleared. No date in the left rail shows undated tasks.
+From the task editor, select checklist steps to move into a new dated task. Saving creates the new task and saves
+the original editor's changes while removing the selected steps in one change. If the original changed elsewhere,
+it stays intact and both editor texts remain available for recovery on this device.
 Search highlights the matching text in idea, note and task results in the theme accent color.
 Duplicate on an idea card opens a new-idea editor with its title, Markdown details, tags, solution, status and priority copied.
 On desktop, the maximize button expands an idea, task or note editor to fill the viewport. It sits beside the title in
 the idea editor and in the upper-right corner of the others. The choice is remembered for later editors
 in the same browser, and the button restores the normal size.
-The card footer uses task-plus, pencil and copy icons for Create task, Edit and Duplicate, with accessible button names.
 Save creates a separate idea with new timestamps, without pinning or archiving it. Closing it creates nothing.
 Data syncs to a PostgreSQL database through a small Express server. The browser keeps an outbox, so capture works
 offline and changes upload when the connection returns.
@@ -66,6 +70,10 @@ This fix was confirmed on a physical iPhone and iPad on 12/1/2026. Browser emula
 Manage solutions saves checkbox changes immediately and closes with the X.
 The borderless header Refresh and Theme buttons change fill and text color only while active.
 Refresh stays active until ideas, notes, tasks and solutions finish refreshing, including after a failed request.
+
+Keyboard shortcuts switch Home/Work (Alt+Shift+P), switch light/dark (Alt+Shift+T), create an item for the current
+view (Alt+Shift+N), and show shortcut help (Alt+Shift+?). S, N and T open Solutions, Notes and Tasks.
+Shortcuts do not interrupt editing.
 
 ## Local development
 
@@ -278,9 +286,6 @@ The calendar marks task days in the selected section. Clicking a populated day e
 and scrolls to it; clicking an empty day opens a new task for that date. New task uses today.
 Editing a task can move it between Home and Work.
 
-On an idea card, Create task opens the task editor with the idea's title and details, today's date and the last-used
-section. You can edit the task or change the section. The idea stays unchanged.
-
 Drag a task's handle to reorder within its day and section, using a mouse or touch.
 For keyboard ordering, focus the handle, press Space, use arrow keys, then press Space again.
 Escape cancels a drag. Clear search before reordering. Completed tasks stay in place and can be reopened.
@@ -364,18 +369,20 @@ index, links each receipt to its note and moves the schema to version 7.
 and moves the schema to version 8.
 `010_idea_github_issues.sql` adds `idea_github_issues` for Create issue, grants the runtime role access and moves the
 schema to version 9. Existing tables are unchanged.
+`011_undated_tasks.sql` permits undated tasks and adds date-move receipt fields, moving the schema to version 10.
 Apply pending migrations through
 the reviewed database-change procedure in `Deployment.md` (stop the app, apply them in order as the migrator,
 re-run the `Manage-Postgres.ps1` grant plan, then release). The server reports not ready until all tables
-exist at schema version 9, including daily note ids and titles, receipt note ids, comments, idea priority and issue
+exist at schema version 10, including daily note ids and titles, receipt note ids, comments, idea priority and issue
 links.
 
-`TEST_DATABASE_URL` runs `tests/journal-postgres.test.ts` against a real database. It drops and recreates `public`, so
-it only runs when the database name ends in `_test`; a disposable container is enough:
+`TEST_DATABASE_URL` runs `tests/journal-postgres.test.ts` against a disposable local database. It drops and recreates
+`public`, so it requires loopback, database `the_workbench_test`, and user `workbench_test`. Independently review the
+target and DDL before running it:
 
 ```powershell
-docker run -d --rm --name the-workbench-pgtest -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=the_workbench_test -p 55432:5432 postgres:17-alpine
-$env:TEST_DATABASE_URL = 'postgres://postgres:localtest@localhost:55432/the_workbench_test'
+docker run -d --rm --name the-workbench-pgtest -e POSTGRES_USER=workbench_test -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=the_workbench_test -p 55432:5432 postgres:17-alpine
+$env:TEST_DATABASE_URL = 'postgres://workbench_test:localtest@localhost:55432/the_workbench_test'
 npx vitest run tests/journal-postgres.test.ts
 docker stop the-workbench-pgtest
 ```

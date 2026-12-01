@@ -63,7 +63,7 @@ for (const theme of ['midnight', 'light']) {
         await saveEntry(page);
         await expect(taskRow(page, title)).toBeVisible();
 
-        // The list shows only a preview; the reader shows the whole formatted task.
+        await expect(taskRow(page, title).locator('.wb-cell-preview')).toHaveCount(0);
         await openTask(page, title);
         const panel = reader(page);
         await expect(panel.locator('.markdown-body strong')).toHaveText('Important detail');

@@ -80,7 +80,9 @@ export function useTasksSync() {
                     commit(acknowledgeTask(stateRef.current, change.mutationId, result));
                     if (result.outcome === 'kept')
                         setNotice(
-                            'This task was moved or removed on another device. The list was refreshed and your action was not applied.'
+                            change.kind === 'split'
+                                ? 'The original task changed. The move was not applied; review the saved recovery below.'
+                                : 'This task was moved or removed on another device. The list was refreshed and your action was not applied.'
                         );
                 }
                 const response = await syncFetch('/api/tasks?includeDeleted=true');
@@ -181,11 +183,40 @@ export function useTasksSync() {
         status,
         notice,
         syncError,
+        conflicts: state.conflicts ?? [],
+        discardConflict: (mutationId: string) =>
+            commit({
+                ...stateRef.current,
+                conflicts: (stateRef.current.conflicts ?? []).filter((item) => item.mutationId !== mutationId),
+            }),
         refreshing: phase === 'syncing',
         refresh: sync,
         clearNotice: () => setNotice(null),
-        save: (value: { id: string; taskDate: string; category: TaskCategory; title: string; body: string }) =>
-            change({ kind: 'save', mutationId: uuid(), ...value, updatedAt: new Date().toISOString() }),
+        save: (value: { id: string; taskDate: string | null; category: TaskCategory; title: string; body: string }) => {
+            const existing = localTasks(stateRef.current).find((task) => task.id === value.id);
+            return change({
+                kind: 'save',
+                mutationId: uuid(),
+                ...value,
+                ...(existing && existing.taskDate !== value.taskDate ? { previousTaskDate: existing.taskDate } : {}),
+                updatedAt: new Date().toISOString(),
+            });
+        },
+        split: (value: {
+            id: string;
+            taskDate: string;
+            category: TaskCategory;
+            title: string;
+            body: string;
+            sourceId: string;
+            sourceTaskDate: string | null;
+            sourceNewTaskDate: string | null;
+            sourceOriginalTitle: string;
+            sourceTitle: string;
+            sourceBody: string;
+            sourceEditedBody: string;
+            remainingBody: string;
+        }) => change({ kind: 'split', mutationId: uuid(), ...value, updatedAt: new Date().toISOString() }),
         complete: (task: ServerTask, completed: boolean) =>
             change({
                 kind: 'complete',
@@ -197,7 +228,7 @@ export function useTasksSync() {
             }),
         remove: (task: ServerTask) =>
             change({ kind: 'delete', mutationId: uuid(), id: task.id, taskDate: task.taskDate }),
-        reorder: (taskDate: string, category: TaskCategory, orderedIds: string[]) =>
+        reorder: (taskDate: string | null, category: TaskCategory, orderedIds: string[]) =>
             change({ kind: 'reorder', mutationId: uuid(), taskDate, category, orderedIds }),
     };
 }
