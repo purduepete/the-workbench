@@ -3609,12 +3609,10 @@ div.markdown-task-text {
     right: auto;
     width: min(17rem, calc(100vw - 1.5rem));
 }
-/* In the phone drawer the theme button sits at the rail's right edge, so the popover opens leftward inside the rail. */
+/* In the phone drawer the popover still opens rightward from the theme button, narrowed to stay on screen. */
 @media (max-width: 640px) {
     .wb-brand-tools .theme-picker-popover {
-        left: auto;
-        right: 0;
-        width: min(17rem, calc(100vw - 72px));
+        width: min(17rem, calc(100vw - 120px));
     }
 }
 .wb-icon-button:hover,
@@ -3624,6 +3622,11 @@ div.markdown-task-text {
 }
 .wb-icon-button[data-refreshing] svg {
     animation: spin 0.8s linear infinite;
+}
+/* A running refresh keeps its fill even when a sync message moves the button away from the pointer. */
+.wb-icon-button[data-refreshing] {
+    color: var(--text);
+    background: var(--hover);
 }
 .wb-rail-nav {
     flex: 1;
@@ -3806,6 +3809,17 @@ div.markdown-task-text {
 [data-tooltip-pos='top-left']:focus-visible:not(.pointer-input *)::after {
     transform: translateY(0);
 }
+[data-tooltip-pos='top-right']::after {
+    top: auto;
+    bottom: calc(100% + 6px);
+    left: auto;
+    right: 0;
+    transform: translateY(2px);
+}
+[data-tooltip-pos='top-right']:hover::after,
+[data-tooltip-pos='top-right']:focus-visible:not(.pointer-input *)::after {
+    transform: translateY(0);
+}
 [data-tooltip-pos='bottom-left']::after {
     left: 0;
     transform: translateY(-2px);
@@ -3883,7 +3897,7 @@ div.markdown-task-text {
 .wb-active-tag {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     padding: 2px 7px;
     font-size: 11.5px;
 }
@@ -3969,10 +3983,13 @@ div.markdown-task-text {
     overflow: auto;
     padding-bottom: 40px;
 }
+/* The title column shrinks toward 140px before the row overflows. */
 .wb-column-header,
 .wb-list-row {
     display: grid;
-    grid-template-columns: max(88px, var(--wb-col-date)) var(--wb-col-title) minmax(120px, 1fr) var(--wb-col-tags);
+    grid-template-columns: max(88px, var(--wb-col-date)) minmax(140px, var(--wb-col-title)) minmax(120px, 1fr) var(
+            --wb-col-tags
+        );
     gap: 14px;
     padding-inline: 20px;
     align-items: center;
@@ -3981,8 +3998,8 @@ div.markdown-task-text {
     position: sticky;
     z-index: 4;
     top: 0;
-    /* Labels are screen-reader only; the strip keeps the column resizers reachable. */
-    height: 10px;
+    height: 26px;
+    border-bottom: 1px solid var(--border);
     color: var(--quiet);
     background: var(--page);
     font-size: 11px;
@@ -3997,6 +4014,11 @@ div.markdown-task-text {
     min-width: 0;
     display: flex;
     align-items: center;
+}
+.wb-column-label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 .wb-column-resizer {
     position: absolute;
@@ -4029,8 +4051,8 @@ div.markdown-task-text {
 .wb-group-header {
     position: sticky;
     z-index: 3;
-    /* Sticks below the column-header strip. */
-    top: 10px;
+    /* Sticks below the column header. */
+    top: 26px;
     width: 100%;
     height: 30px;
     padding: 0 20px;
@@ -4056,8 +4078,8 @@ div.markdown-task-text {
 }
 .wb-week-header {
     z-index: 2;
-    /* Column-header strip (10px) plus the month header (30px). */
-    top: 40px;
+    /* Column header (26px) plus the month header (30px). */
+    top: 56px;
     padding-left: 34px;
 }
 .wb-group-label {
@@ -4621,7 +4643,9 @@ div.markdown-task-text {
     min-height: 40px;
     padding: 8px 20px;
     display: grid;
-    grid-template-columns: max(88px, var(--wb-col-date)) var(--wb-col-title) minmax(120px, 1fr) var(--wb-col-tags);
+    grid-template-columns: max(88px, var(--wb-col-date)) minmax(140px, var(--wb-col-title)) minmax(120px, 1fr) var(
+            --wb-col-tags
+        );
     align-items: center;
     gap: 14px;
     border-bottom: 1px solid var(--row-divider);
@@ -4674,7 +4698,7 @@ div.markdown-task-text {
     padding: 0;
     border: 0;
     display: grid;
-    grid-template-columns: var(--wb-col-title) minmax(120px, 1fr) var(--wb-col-tags);
+    grid-template-columns: minmax(140px, var(--wb-col-title)) minmax(120px, 1fr) var(--wb-col-tags);
     align-items: center;
     gap: 14px;
     color: inherit;
@@ -4763,6 +4787,22 @@ div.markdown-task-text {
         padding: 18px max(16px, var(--safe-area-right)) 48px max(16px, var(--safe-area-left));
     }
 }
+/* iPad and iPhone show no preview column: the title takes its space, tags take at most 30% of the row, and the drag handles go away. */
+@media (pointer: coarse) {
+    .wb-column-header,
+    .wb-list-row,
+    .wb-task-row {
+        grid-template-columns: max(88px, var(--wb-col-date)) minmax(0, 1fr) min(var(--wb-col-tags), 30%);
+    }
+    .wb-task-content {
+        grid-template-columns: minmax(0, 1fr) min(var(--wb-col-tags), 30%);
+    }
+    .wb-column-header > div:nth-child(3),
+    .wb-column-header .wb-column-resizer,
+    .wb-cell-preview {
+        display: none;
+    }
+}
 @media (max-width: 620px) {
     .wb-topbar {
         gap: 6px;
@@ -4821,8 +4861,25 @@ div.markdown-task-text {
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .wb-active-tag {
+    /* With a tag filter on, the clear chip replaces the view title so it is one tap away. */
+    .wb-topbar-left:has(.wb-active-tag) .wb-view-title {
         display: none;
+    }
+    .wb-active-tag {
+        min-height: 32px;
+        max-width: 110px;
+        padding-inline: 10px;
+        overflow: hidden;
+        white-space: nowrap;
+        font-size: 13px;
+    }
+    .wb-active-tag svg {
+        flex: none;
+    }
+    .wb-active-tag-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     .wb-search {
         width: 92px;

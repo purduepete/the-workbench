@@ -69,7 +69,9 @@ const STORAGE = {
     completed: 'the-workbench.shell-hide-completed-v2',
     space: 'the-workbench.shell-space',
 };
-const DEFAULT_COLUMNS = { date: 88, title: 250, tags: 190 };
+const DEFAULT_COLUMNS = { date: 88, title: 360, tags: 190 };
+// Every device saves its column widths, so a saved title of the old default (250px) is treated as unset.
+const OLD_DEFAULT_TITLE = 250;
 type View = 'everything' | 'daily' | 'ideas' | 'archive' | 'tasks' | 'global' | 'pinned';
 type EntrySelected =
     { type: 'daily'; value: JournalEntry } | { type: 'global'; value: GlobalNote } | { type: 'idea'; value: Idea };
@@ -597,10 +599,9 @@ export function WorkbenchShell({
     );
     const [columns, setColumns] = useState(() => {
         try {
-            return {
-                ...DEFAULT_COLUMNS,
-                ...(JSON.parse(localStorage.getItem(STORAGE.columns) ?? '{}') as Partial<typeof DEFAULT_COLUMNS>),
-            };
+            const saved = JSON.parse(localStorage.getItem(STORAGE.columns) ?? '{}') as Partial<typeof DEFAULT_COLUMNS>;
+            if (saved.title === OLD_DEFAULT_TITLE) delete saved.title;
+            return { ...DEFAULT_COLUMNS, ...saved };
         } catch {
             return DEFAULT_COLUMNS;
         }
@@ -1190,18 +1191,6 @@ export function WorkbenchShell({
                     )}
                 </nav>
                 <div className="wb-rail-footer">
-                    {space === 'home' && (
-                        <button
-                            className="wb-icon-button"
-                            type="button"
-                            aria-label="Manage solutions"
-                            data-tooltip="Manage solutions"
-                            data-tooltip-pos="top-left"
-                            onClick={() => setManagingSolutions(true)}
-                        >
-                            <Boxes size={15} />
-                        </button>
-                    )}
                     <div className="wb-brand-tools">
                         <SyncBadge
                             status={worstStatus(
@@ -1231,6 +1220,18 @@ export function WorkbenchShell({
                         </button>
                         <ThemeMenu />
                     </div>
+                    {space === 'home' && (
+                        <button
+                            className="wb-icon-button"
+                            type="button"
+                            aria-label="Manage solutions"
+                            data-tooltip="Manage solutions"
+                            data-tooltip-pos="top-right"
+                            onClick={() => setManagingSolutions(true)}
+                        >
+                            <Boxes size={15} />
+                        </button>
+                    )}
                 </div>
             </aside>
             <ResizeHandle
@@ -1258,12 +1259,14 @@ export function WorkbenchShell({
                             <button
                                 className="wb-active-tag"
                                 type="button"
+                                aria-label={`Clear tag filter: ${selectedTag}`}
                                 onClick={() => {
                                     setSelectedTag(null);
                                     setGroupOverrides({});
                                 }}
                             >
-                                {selectedTag} <X size={11} />
+                                <span className="wb-active-tag-label">{selectedTag}</span>
+                                <X size={11} aria-hidden="true" />
                             </button>
                         )}
                         <span className="wb-view-count">
@@ -1345,7 +1348,7 @@ export function WorkbenchShell({
                         <>
                             <div className="wb-column-header" role="row">
                                 <div>
-                                    <span className="sr-only">Date</span>
+                                    <span className="wb-column-label">Date</span>
                                     <ColumnHandle
                                         name="date"
                                         value={columns.date}
@@ -1355,7 +1358,7 @@ export function WorkbenchShell({
                                     />
                                 </div>
                                 <div>
-                                    <span className="sr-only">Title</span>
+                                    <span className="wb-column-label">Title</span>
                                     <ColumnHandle
                                         name="title"
                                         value={columns.title}
@@ -1365,7 +1368,7 @@ export function WorkbenchShell({
                                     />
                                 </div>
                                 <div>
-                                    <span className="sr-only">Preview</span>
+                                    <span className="wb-column-label">Preview</span>
                                     <ColumnHandle
                                         name="tags"
                                         value={columns.tags}
@@ -1375,7 +1378,9 @@ export function WorkbenchShell({
                                     />
                                 </div>
                                 <div>
-                                    <span className="sr-only">{view === 'archive' ? 'Tags' : 'Solution / Tag'}</span>
+                                    <span className="wb-column-label">
+                                        {view === 'archive' ? 'Tags' : 'Solution / Tag'}
+                                    </span>
                                 </div>
                             </div>
                             {(() => {
