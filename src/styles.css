@@ -922,6 +922,7 @@ main.page-width {
     padding: 0;
     overflow: auto;
     border: 1px solid var(--border);
+    border-radius: 0;
     color: var(--text);
     background: var(--panel);
     box-shadow: var(--shadow);
@@ -1262,9 +1263,9 @@ form.idea-form > .field-group:first-child {
     list-style: none;
 }
 
-/* Manage solutions follows the entry editor: rounded frame, breadcrumb header, borderless close, filled fields. */
+/* Manage solutions follows the entry editor: square frame, breadcrumb header, borderless close, filled fields. */
 .dialog-backdrop.solutions-dialog {
-    border-radius: 12px;
+    border-radius: 0;
 }
 
 .solutions-form {
@@ -4992,7 +4993,7 @@ div.markdown-task-text {
 .dialog-backdrop.entry-dialog {
     overflow: hidden;
     border-color: var(--border);
-    border-radius: 12px;
+    border-radius: 0;
     background: var(--panel);
 }
 
@@ -5008,6 +5009,7 @@ div.markdown-task-text {
     flex: 1;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr) 267px;
+    scrollbar-gutter: stable;
     transition: grid-template-columns var(--entry-motion);
 }
 
@@ -5018,6 +5020,7 @@ div.markdown-task-text {
     gap: 6px;
     padding: 22px 28px 24px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
 }
 
 .entry-header {
@@ -5027,6 +5030,10 @@ div.markdown-task-text {
     justify-content: space-between;
     gap: 12px;
     min-height: 30px;
+}
+
+.entry-dialog .entry-header {
+    flex-shrink: 0;
 }
 
 /* Collapsed properties: the panel slides to zero width and fades, and the document takes the full width. */
@@ -5101,7 +5108,7 @@ div.markdown-task-text {
     flex-direction: column;
     gap: 0;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 0;
     background: var(--page);
     overflow: hidden;
     transition: border-color 120ms ease;
@@ -5255,7 +5262,8 @@ div.markdown-task-text {
     gap: 2px;
 }
 
-.entry-actions .icon-button {
+.entry-actions .icon-button,
+.dialog-backdrop .dialog-close:not([data-confirming='true']) {
     width: 30px;
     height: 30px;
     border: 0;
@@ -5264,7 +5272,8 @@ div.markdown-task-text {
     background: transparent;
 }
 
-.entry-actions .icon-button:hover {
+.entry-actions .icon-button:hover,
+.dialog-backdrop .dialog-close:not([data-confirming='true']):hover {
     color: var(--text);
     background: var(--hover);
 }
@@ -5297,7 +5306,7 @@ div.markdown-task-text {
     width: 220px;
     padding: 12px;
     border: 1px solid var(--border-strong);
-    border-radius: 10px;
+    border-radius: 0;
     background: var(--raised);
     box-shadow: var(--shadow);
 }
@@ -5791,6 +5800,20 @@ div.markdown-task-text {
 }
 
 @media (max-width: 620px) {
+    .entry-dialog .entry-main {
+        flex: 0 0 auto;
+        min-height: 100%;
+    }
+
+    .entry-dialog .entry-side {
+        flex-shrink: 0;
+    }
+
+    .entry-dialog:has(.markdown-editor[data-mode='preview']) .entry-side,
+    .entry-dialog:has(.markdown-editor[data-mode='preview']) .entry-panel-toggle {
+        display: none;
+    }
+
     .entry-outline {
         display: none;
     }
@@ -5798,6 +5821,7 @@ div.markdown-task-text {
 
 @media (pointer: coarse) {
     .entry-actions .icon-button,
+    .dialog-backdrop .dialog-close:not([data-confirming='true']),
     .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section,
     .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-image,
     .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .image-link-editor > .secondary-button,
@@ -5839,6 +5863,13 @@ div.markdown-task-text {
 
     .entry-tag-suggestions li {
         padding: 10px;
+    }
+}
+
+@media (max-width: 360px) and (pointer: coarse) {
+    .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-mode {
+        flex-basis: 140px;
+        width: 140px;
     }
 }
 

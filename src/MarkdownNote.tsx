@@ -7,12 +7,14 @@ import {
     useEffect,
     useId,
     useLayoutEffect,
+    useMemo,
     useRef,
     useState,
 } from 'react';
 import type { ChangeEvent, CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
+import type { Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import type { Root, RootContent } from 'mdast';
@@ -240,6 +242,10 @@ function MarkdownListItem({
     );
 }
 
+const MarkdownBodyChangeContext = createContext<((body: string, checklistComplete: boolean) => void) | undefined>(
+    undefined
+);
+
 export function MarkdownNoteBody({
     body,
     className = 'markdown-body',
@@ -256,72 +262,64 @@ export function MarkdownNoteBody({
     /** Renders each `## ` section through this, for example to add a commentary rail. */
     sectionAside?: SectionAside | null;
 }) {
+    const components = useMemo<Components>(
+        () => ({
+            p: ({ children }) => {
+                const parts = Children.toArray(children).filter((part) => typeof part !== 'string' || part.trim());
+                const label = parts.length === 1 && isValidElement(parts[0]) && parts[0].type === 'strong';
+                const labelPrefix =
+                    parts.length > 1 &&
+                    isValidElement(parts[0]) &&
+                    parts[0].type === 'strong' &&
+                    isValidElement(parts[1]) &&
+                    parts[1].type === 'br';
+                return (
+                    <p className={label ? 'markdown-label' : labelPrefix ? 'markdown-label-prefix' : undefined}>
+                        {children}
+                    </p>
+                );
+            },
+            li: function ListItem({ node, className: itemClass, children }) {
+                const onChange = useContext(MarkdownBodyChangeContext);
+                return (
+                    <MarkdownListItem node={node} className={itemClass} body={body} onBodyChange={onChange}>
+                        {children}
+                    </MarkdownListItem>
+                );
+            },
+            a: ({ href, children }) => {
+                const safeHref = allowedMarkdownUrl(href ?? '', 'href');
+                const label = typeof children === 'string' ? children : Children.toArray(children).join('');
+                if (localImageUrl(safeHref)) return <LocalImageThumbnail href={safeHref} label={label} />;
+                if (oneDriveImageUrl(safeHref)) return <OneDriveThumbnail href={safeHref} label={label} />;
+                return safeHref ? (
+                    <a href={safeHref} target="_blank" rel="noopener noreferrer">
+                        {children}
+                    </a>
+                ) : (
+                    <span>{children}</span>
+                );
+            },
+            section: CollapsibleSection,
+        }),
+        [body]
+    );
     return (
-        <SectionAsideContext.Provider value={sectionAside}>
-            <SectionCommandContext.Provider value={sectionCommand}>
-                <div className={className}>
-                    <ReactMarkdown
-                        remarkPlugins={[remarkGfm, remarkBreaks, remarkNoteSections]}
-                        urlTransform={allowedMarkdownUrl}
-                        components={{
-                            p: ({ children }) => {
-                                const parts = Children.toArray(children).filter(
-                                    (part) => typeof part !== 'string' || part.trim()
-                                );
-                                const label =
-                                    parts.length === 1 && isValidElement(parts[0]) && parts[0].type === 'strong';
-                                const labelPrefix =
-                                    parts.length > 1 &&
-                                    isValidElement(parts[0]) &&
-                                    parts[0].type === 'strong' &&
-                                    isValidElement(parts[1]) &&
-                                    parts[1].type === 'br';
-                                return (
-                                    <p
-                                        className={
-                                            label ? 'markdown-label' : labelPrefix ? 'markdown-label-prefix' : undefined
-                                        }
-                                    >
-                                        {children}
-                                    </p>
-                                );
-                            },
-                            li: ({ node, className: itemClass, children }) => (
-                                <MarkdownListItem
-                                    node={node}
-                                    className={itemClass}
-                                    body={body}
-                                    onBodyChange={onBodyChange}
-                                >
-                                    {children}
-                                </MarkdownListItem>
-                            ),
-                            a: ({ href, children }) => {
-                                const safeHref = allowedMarkdownUrl(href ?? '', 'href');
-                                const label =
-                                    typeof children === 'string' ? children : Children.toArray(children).join('');
-                                if (localImageUrl(safeHref)) {
-                                    return <LocalImageThumbnail href={safeHref} label={label} />;
-                                }
-                                if (oneDriveImageUrl(safeHref)) {
-                                    return <OneDriveThumbnail href={safeHref} label={label} />;
-                                }
-                                return safeHref ? (
-                                    <a href={safeHref} target="_blank" rel="noopener noreferrer">
-                                        {children}
-                                    </a>
-                                ) : (
-                                    <span>{children}</span>
-                                );
-                            },
-                            section: CollapsibleSection,
-                        }}
-                    >
-                        {body}
-                    </ReactMarkdown>
-                </div>
-            </SectionCommandContext.Provider>
-        </SectionAsideContext.Provider>
+        <MarkdownBodyChangeContext.Provider value={onBodyChange}>
+            <SectionAsideContext.Provider value={sectionAside}>
+                <SectionCommandContext.Provider value={sectionCommand}>
+                    <div className={className}>
+                        <ReactMarkdown
+                            remarkPlugins={[remarkGfm, remarkBreaks, remarkNoteSections]}
+                            urlTransform={allowedMarkdownUrl}
+                            components={components}
+                        >
+                            {body}
+                        </ReactMarkdown>
+                    </div>
+                </SectionCommandContext.Provider>
+            </SectionAsideContext.Provider>
+        </MarkdownBodyChangeContext.Provider>
     );
 }
 
@@ -665,7 +663,10 @@ export function MarkdownNoteEditor({
     };
 
     return (
-        <div className={`field-group editor-body markdown-editor${compact ? ' markdown-editor-compact' : ''}`}>
+        <div
+            className={`field-group editor-body markdown-editor${compact ? ' markdown-editor-compact' : ''}`}
+            data-mode={mode}
+        >
             {!compact && <MarkdownSyntaxHelp label={label} labelId={labelId} />}
             <div className="markdown-editor-toolbar">
                 <div className="segmented markdown-mode" role="group" aria-label={`${label} mode`}>

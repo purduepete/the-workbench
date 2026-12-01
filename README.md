@@ -48,7 +48,13 @@ In Details edit mode, Tab inserts 4 spaces and Shift+Tab removes one indentation
 Selected lines indent or outdent together. Small arrows below the edit area show the current line's indentation
 depth, one per level. Press Escape then Tab to move focus out of the editor.
 
-Manage solutions saves checkbox changes immediately and closes with OK.
+Modal frames, editor body frames and discard-confirmation panels have square corners.
+Modal X buttons are borderless, with a transparent resting background and the same hover treatment.
+They use 30px targets on desktop and 40px on touch screens. Chips and other small controls keep their own shapes.
+On phones, the editor body fills the available screen height; properties follow below in Edit and are hidden in Preview.
+Uploaded images open in an in-app modal, fit the viewport and never exceed their original dimensions.
+
+Manage solutions saves checkbox changes immediately and closes with the X.
 The borderless header Refresh and Theme buttons change fill and text color only while active.
 Refresh stays active until ideas, notes, tasks and solutions finish refreshing, including after a failed request.
 

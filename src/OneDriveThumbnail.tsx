@@ -116,7 +116,7 @@ export async function fetchFullImage(
     const smallest = known.sort((a, b) => a.width - b.width)[0];
     return smallest ? { url: image.url, width: smallest.width, height: smallest.height } : { url: image.url };
 }
-function ImageViewer({
+export function ImageViewer({
     href,
     label,
     ratio,
@@ -124,7 +124,7 @@ function ImageViewer({
     failure,
     onClose,
 }: {
-    href: string;
+    href?: string;
     label: string;
     ratio: number;
     image?: OneDriveImage;
@@ -132,7 +132,7 @@ function ImageViewer({
     onClose: () => void;
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
-    const [full, setFull] = useState('');
+    const [full, setFull] = useState<OneDriveImage | null>(null);
     const [error, setError] = useState(failure ?? '');
 
     useLayoutEffect(() => {
@@ -157,7 +157,12 @@ function ImageViewer({
         loader.src = image.url;
         loader.decode().then(
             () => {
-                if (current) setFull(image.url);
+                if (current)
+                    setFull({
+                        url: image.url,
+                        width: Math.min(image.width ?? loader.naturalWidth, loader.naturalWidth),
+                        height: Math.min(image.height ?? loader.naturalHeight, loader.naturalHeight),
+                    });
             },
             () => {
                 if (current) setError('The full image could not load.');
@@ -168,9 +173,10 @@ function ImageViewer({
         };
     }, [image]);
     const showSpinner = useDelayedLoading(!full && !error);
+    const size = full ?? image;
     const frameStyle = {
-        '--image-ratio': image?.width && image.height ? image.width / image.height : ratio,
-        ...(image?.width ? { '--image-width': `${image.width}px` } : {}),
+        '--image-ratio': size?.width && size.height ? size.width / size.height : ratio,
+        ...(size?.width ? { '--image-width': `${size.width}px` } : {}),
     } as CSSProperties;
 
     return createPortal(
@@ -202,7 +208,7 @@ function ImageViewer({
                 {/* The frame has the image's final size from the start: its shape, and never above the original. */}
                 <div className="image-viewer-frame" style={frameStyle}>
                     {full ? (
-                        <img src={full} alt={label} referrerPolicy="no-referrer" />
+                        <img src={full.url} alt={label} referrerPolicy="no-referrer" />
                     ) : (
                         !error &&
                         showSpinner && (
@@ -216,9 +222,11 @@ function ImageViewer({
                 {error && (
                     <p className="image-viewer-error" role="status">
                         {error}{' '}
-                        <a href={href} target="_blank" rel="noopener noreferrer">
-                            Open in OneDrive
-                        </a>
+                        {href && (
+                            <a href={href} target="_blank" rel="noopener noreferrer">
+                                Open in OneDrive
+                            </a>
+                        )}
                     </p>
                 )}
             </div>
