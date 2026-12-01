@@ -6,9 +6,12 @@
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
         <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
         <meta name="apple-mobile-web-app-title" content="The Workbench" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="theme-color" content="#020617" />
         <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <!-- Keep status-bar-style=default (never black-translucent) and omit viewport-fit=cover so iOS 26+ standalone apps do not apply the Liquid Glass blur band over the top bar. -->
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="description" content="A private place for personal notes, tasks and solutions." />
         <title>The Workbench</title>
         <link rel="preconnect" href="https://fonts.googleapis.com" />

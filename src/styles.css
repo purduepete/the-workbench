@@ -4805,14 +4805,6 @@ div.markdown-task-text {
         padding: 18px max(16px, var(--safe-area-right)) 48px max(16px, var(--safe-area-left));
     }
 }
-/* Installed iOS apps draw under the status bar (viewport-fit=cover); each pane's background fills that strip and its content starts below it. */
-.wb-rail {
-    padding-top: calc(10px + var(--safe-area-top));
-}
-.wb-workspace,
-.wb-reader {
-    padding-top: var(--safe-area-top);
-}
 /* iPad and iPhone show no preview column or column header: the title takes the preview's space, tags take at most 30% of the row. */
 @media (pointer: coarse) {
     .wb-list-row,
