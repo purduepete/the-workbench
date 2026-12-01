@@ -5790,6 +5790,12 @@ div.markdown-task-text {
     }
 }
 
+@media (max-width: 620px) {
+    .entry-outline {
+        display: none;
+    }
+}
+
 @media (pointer: coarse) {
     .entry-actions .icon-button,
     .entry-dialog .markdown-editor-compact .markdown-editor-toolbar > .markdown-add-section,

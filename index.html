@@ -54,8 +54,35 @@
             href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,100..1000&display=block"
             rel="stylesheet"
         />
+        <style>
+            /* iOS 26+ standalone WebKit samples a fixed full-width surface >10px tall at the top edge;
+               without one it applies a scroll-edge blur across the top bar. Clipping to empty text
+               keeps the solid background for the sampler without painting over controls. */
+            body {
+                background-color: inherit;
+            }
+            .pwa-status-bar-surface {
+                display: none;
+            }
+            @supports (-webkit-touch-callout: none) and (background-clip: text) {
+                @media (display-mode: standalone) {
+                    .pwa-status-bar-surface {
+                        display: block;
+                        position: fixed;
+                        inset: 0 0 auto;
+                        height: 11px;
+                        z-index: 100;
+                        pointer-events: none;
+                        background-color: inherit;
+                        -webkit-background-clip: text;
+                        background-clip: text;
+                    }
+                }
+            }
+        </style>
     </head>
     <body>
+        <div class="pwa-status-bar-surface" aria-hidden="true"></div>
         <div id="root"></div>
         <script type="module" src="/src/main.tsx"></script>
     </body>
