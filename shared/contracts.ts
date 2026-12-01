@@ -42,10 +42,20 @@ export const ideaUpdateFieldsSchema = z
 export type IdeaFields = z.infer<typeof ideaFieldsSchema>;
 export type IdeaUpdateFields = z.infer<typeof ideaUpdateFieldsSchema>;
 
+/** Read-only link to the GitHub issue filed from an entry. `claimId` is sent only while `uncertain`. */
+export interface GithubIssueLink {
+    state: 'creating' | 'uncertain' | 'linked';
+    repository: string;
+    claimId?: string;
+    number?: number;
+    url?: string;
+}
+
 export interface ServerIdea extends IdeaFields {
     id: string;
     createdAt: string;
     version: number;
+    githubIssue?: GithubIssueLink | null;
 }
 
 export const mutationSchema = z.discriminatedUnion('kind', [
@@ -90,6 +100,8 @@ export interface MutationResponse extends MutationReceipt {
 export interface Solution {
     id: string;
     name: string;
+    /** `owner/repo` from Solution Directory's deployment list; null when it has none. */
+    repository?: string | null;
     /** Hidden from the pickers on every device; linked ideas keep the link. */
     disabled?: boolean;
 }

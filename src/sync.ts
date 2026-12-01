@@ -59,9 +59,30 @@ export function localIdeas(state: SyncState): Idea[] {
             // A change queued before priority existed keeps the priority the server stores.
             priority: entry.fields.priority ?? current?.priority ?? defaultPriority,
             tags: [...entry.fields.tags],
+            githubIssue: current?.githubIssue ?? null,
         });
     }
     return [...ideas.values()];
+}
+
+/** A linked GitHub issue is permanent, so an incoming row that lacks it (a stale read) keeps the one already held. */
+export function keepLinkedIssues(previous: ServerIdea[], incoming: ServerIdea[]): ServerIdea[] {
+    const linked = new Map(previous.filter((row) => row.githubIssue?.state === 'linked').map((row) => [row.id, row]));
+    return incoming.map((row) => {
+        const held = linked.get(row.id);
+        return held && row.githubIssue?.state !== 'linked' ? { ...row, githubIssue: held.githubIssue } : row;
+    });
+}
+
+/**
+ * Takes only the issue link from a row the server returned outside the outbox. The response may be older than the
+ * synced row, so its content and version are ignored. Unknown rows are ignored.
+ */
+export function mergeServerIdea(state: SyncState, idea: ServerIdea): SyncState {
+    const held = state.server.find((row) => row.id === idea.id);
+    if (!held) return state;
+    const [merged] = keepLinkedIssues([held], [{ ...held, githubIssue: idea.githubIssue ?? null }]);
+    return { ...state, server: state.server.map((row) => (row === held ? merged : row)) };
 }
 
 export function queueCreate(state: SyncState, idea: Idea): SyncState {
@@ -125,7 +146,7 @@ export function acknowledge(state: SyncState, mutationId: string, response: Muta
     if (!acked) return state;
     let server = state.server.filter((row) => row.id !== response.resultId);
     if (response.outcome === 'deleted') server = server.filter((row) => row.id !== acked.id);
-    else if (response.idea) server = [...server, response.idea];
+    else if (response.idea) server = [...server, ...keepLinkedIssues(state.server, [response.idea])];
     const outbox = state.outbox
         .filter((entry) => entry.mutationId !== mutationId)
         .map((entry): OutboxEntry => {
@@ -139,7 +160,7 @@ export function acknowledge(state: SyncState, mutationId: string, response: Muta
 
 /** Replaces the confirmed rows after a full fetch. Queued changes stay on top. */
 export function replaceServer(state: SyncState, ideas: ServerIdea[]): SyncState {
-    return { ...state, server: ideas };
+    return { ...state, server: keepLinkedIssues(state.server, ideas) };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;

@@ -14,6 +14,7 @@ import type {
     Mutation,
     MutationReceipt,
     MutationResponse,
+    GithubIssueLink,
     ServerIdea,
     ServerGlobalNote,
     ServerJournalComment,
@@ -33,10 +34,56 @@ import {
 import type { CurrentEntry } from '../shared/journal.js';
 import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from '../shared/tasks.js';
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
+
+/** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
+export interface IssueLinkRecord {
+    ideaId: string;
+    claimId: string;
+    state: 'creating' | 'uncertain' | 'linked';
+    repository: string;
+    number: number | null;
+    url: string | null;
+    claimedAt: string;
+    /** The title filed with the claim, kept for matching candidates after the entry is edited. */
+    snapshotTitle: string | null;
+}
+
+export const toGithubIssue = (link: IssueLinkRecord | null | undefined): GithubIssueLink | null =>
+    link
+        ? {
+              state: link.state,
+              repository: link.repository,
+              ...(link.state === 'uncertain' ? { claimId: link.claimId } : {}),
+              ...(link.state === 'linked' ? { number: link.number!, url: link.url! } : {}),
+          }
+        : null;
 
 export interface IdeasStore {
     list(): Promise<ServerIdea[]>;
+    getIdea(id: string): Promise<ServerIdea | null>;
+    getIssueLink(ideaId: string): Promise<IssueLinkRecord | null>;
+    /**
+     * Atomically records a creating claim when the idea still has this version and solution and no link row
+     * exists. Returns the snapshot to file, or null when nothing was claimed.
+     */
+    claimIssue(claim: {
+        ideaId: string;
+        baseVersion: number;
+        solution: string;
+        claimId: string;
+        repository: string;
+    }): Promise<{ title: string; body: string } | null>;
+    /** Each of these changes the row only when idea id, claim id and expected state all match. */
+    linkIssue(
+        ideaId: string,
+        claimId: string,
+        from: 'creating' | 'uncertain',
+        number: number,
+        url: string
+    ): Promise<boolean>;
+    markIssueUncertain(ideaId: string, claimId: string): Promise<boolean>;
+    deleteIssueClaim(ideaId: string, claimId: string, state: 'creating' | 'uncertain'): Promise<boolean>;
     /** Applies a mutation once. Repeating a mutationId returns the first receipt without writing again. */
     apply(mutation: Mutation): Promise<MutationResponse>;
     ready(): Promise<void>;
@@ -149,6 +196,7 @@ export class MemoryIdeasStore implements IdeasStore {
     private readonly globalNoteReceipts = new Map<string, GlobalNoteReceipt>();
     private readonly tasks = new Map<string, ServerTask>();
     private readonly taskReceipts = new Map<string, TaskReceipt>();
+    private readonly issueLinks = new Map<string, IssueLinkRecord>();
     private readonly comments = new Map<string, ServerJournalComment>();
     private readonly commentReceipts = new Map<string, JournalCommentReceipt>();
     failing = false;
@@ -217,9 +265,84 @@ export class MemoryIdeasStore implements IdeasStore {
         return { ...receipt, tasks: (await this.listTasks()).filter((task) => task.taskDate === receipt.taskDate) };
     }
 
+    private view(idea: ServerIdea): ServerIdea {
+        return { ...idea, tags: [...idea.tags], githubIssue: toGithubIssue(this.issueLinks.get(idea.id)) };
+    }
+
     async list(): Promise<ServerIdea[]> {
         this.check();
-        return [...this.ideas.values()].map((idea) => ({ ...idea, tags: [...idea.tags] }));
+        return [...this.ideas.values()].map((idea) => this.view(idea));
+    }
+
+    async getIdea(id: string): Promise<ServerIdea | null> {
+        this.check();
+        const idea = this.ideas.get(id);
+        return idea ? this.view(idea) : null;
+    }
+
+    async getIssueLink(ideaId: string): Promise<IssueLinkRecord | null> {
+        this.check();
+        const link = this.issueLinks.get(ideaId);
+        return link ? { ...link } : null;
+    }
+
+    async claimIssue(claim: {
+        ideaId: string;
+        baseVersion: number;
+        solution: string;
+        claimId: string;
+        repository: string;
+    }): Promise<{ title: string; body: string } | null> {
+        this.check();
+        const idea = this.ideas.get(claim.ideaId);
+        if (
+            !idea ||
+            idea.version !== claim.baseVersion ||
+            idea.solution !== claim.solution ||
+            this.issueLinks.has(claim.ideaId)
+        )
+            return null;
+        this.issueLinks.set(claim.ideaId, {
+            ideaId: claim.ideaId,
+            claimId: claim.claimId,
+            state: 'creating',
+            repository: claim.repository,
+            number: null,
+            url: null,
+            claimedAt: new Date().toISOString(),
+            snapshotTitle: idea.title,
+        });
+        return { title: idea.title, body: idea.body };
+    }
+
+    async linkIssue(
+        ideaId: string,
+        claimId: string,
+        from: 'creating' | 'uncertain',
+        number: number,
+        url: string
+    ): Promise<boolean> {
+        this.check();
+        const link = this.issueLinks.get(ideaId);
+        if (!link || link.claimId !== claimId || link.state !== from) return false;
+        this.issueLinks.set(ideaId, { ...link, state: 'linked', number, url });
+        return true;
+    }
+
+    async markIssueUncertain(ideaId: string, claimId: string): Promise<boolean> {
+        this.check();
+        const link = this.issueLinks.get(ideaId);
+        if (!link || link.claimId !== claimId || link.state !== 'creating') return false;
+        this.issueLinks.set(ideaId, { ...link, state: 'uncertain' });
+        return true;
+    }
+
+    async deleteIssueClaim(ideaId: string, claimId: string, state: 'creating' | 'uncertain'): Promise<boolean> {
+        this.check();
+        const link = this.issueLinks.get(ideaId);
+        if (!link || link.claimId !== claimId || link.state !== state) return false;
+        this.issueLinks.delete(ideaId);
+        return true;
     }
 
     async apply(mutation: Mutation): Promise<MutationResponse> {
@@ -227,7 +350,7 @@ export class MemoryIdeasStore implements IdeasStore {
         const receipt = this.receipts.get(mutation.mutationId) ?? this.write(mutation);
         this.receipts.set(mutation.mutationId, receipt);
         const idea = this.ideas.get(receipt.resultId);
-        return { ...receipt, idea: idea ? { ...idea, tags: [...idea.tags] } : null };
+        return { ...receipt, idea: idea ? this.view(idea) : null };
     }
 
     async ready(): Promise<void> {
@@ -439,10 +562,39 @@ interface IdeaRow {
     created_at: Date;
     updated_at: Date;
     version: number;
+    issue_state: IssueLinkRecord['state'] | null;
+    issue_claim_id: string | null;
+    issue_repository: string | null;
+    issue_number: number | null;
+    issue_url: string | null;
 }
 
-const ideaColumns =
-    'id, title, body, tags, pinned, archived, solution, status, priority, created_at, updated_at, version';
+const ideaColumns = `i.id, i.title, i.body, i.tags, i.pinned, i.archived, i.solution, i.status, i.priority,
+    i.created_at, i.updated_at, i.version, g.state AS issue_state, g.claim_id AS issue_claim_id,
+    g.repository AS issue_repository, g.issue_number, g.issue_url`;
+const ideaSource = 'public.ideas i LEFT JOIN public.idea_github_issues g ON g.idea_id = i.id';
+
+interface IssueLinkRow {
+    idea_id: string;
+    claim_id: string;
+    state: IssueLinkRecord['state'];
+    repository: string;
+    issue_number: number | null;
+    issue_url: string | null;
+    claimed_at: Date;
+    snapshot_title: string | null;
+}
+
+const toIssueLink = (row: IssueLinkRow): IssueLinkRecord => ({
+    ideaId: row.idea_id,
+    claimId: row.claim_id,
+    state: row.state,
+    repository: row.repository,
+    number: row.issue_number,
+    url: row.issue_url,
+    claimedAt: row.claimed_at.toISOString(),
+    snapshotTitle: row.snapshot_title,
+});
 
 const toIdea = (row: IdeaRow): ServerIdea => ({
     id: row.id,
@@ -457,6 +609,19 @@ const toIdea = (row: IdeaRow): ServerIdea => ({
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     version: row.version,
+    githubIssue:
+        row.issue_state && row.issue_claim_id && row.issue_repository
+            ? toGithubIssue({
+                  ideaId: row.id,
+                  claimId: row.issue_claim_id,
+                  state: row.issue_state,
+                  repository: row.issue_repository,
+                  number: row.issue_number,
+                  url: row.issue_url,
+                  claimedAt: '',
+                  snapshotTitle: null,
+              })
+            : null,
 });
 
 interface ReceiptRow {
@@ -660,9 +825,76 @@ export class PostgresIdeasStore implements IdeasStore {
 
     async list(): Promise<ServerIdea[]> {
         const result = await this.pool.query<IdeaRow>(
-            `SELECT ${ideaColumns} FROM public.ideas ORDER BY updated_at DESC, id`
+            `SELECT ${ideaColumns} FROM ${ideaSource} ORDER BY i.updated_at DESC, i.id`
         );
         return result.rows.map(toIdea);
+    }
+
+    async getIdea(id: string): Promise<ServerIdea | null> {
+        const result = await this.pool.query<IdeaRow>(`SELECT ${ideaColumns} FROM ${ideaSource} WHERE i.id = $1`, [id]);
+        return result.rows[0] ? toIdea(result.rows[0]) : null;
+    }
+
+    async getIssueLink(ideaId: string): Promise<IssueLinkRecord | null> {
+        const result = await this.pool.query<IssueLinkRow>(
+            `SELECT idea_id, claim_id, state, repository, issue_number, issue_url, claimed_at, snapshot_title
+             FROM public.idea_github_issues WHERE idea_id = $1`,
+            [ideaId]
+        );
+        return result.rows[0] ? toIssueLink(result.rows[0]) : null;
+    }
+
+    async claimIssue(claim: {
+        ideaId: string;
+        baseVersion: number;
+        solution: string;
+        claimId: string;
+        repository: string;
+    }): Promise<{ title: string; body: string } | null> {
+        const result = await this.pool.query<{ title: string; body: string }>(
+            `WITH src AS (
+                 SELECT id, title, body FROM public.ideas WHERE id = $1 AND version = $2 AND solution = $3 FOR SHARE
+             )
+             INSERT INTO public.idea_github_issues (idea_id, claim_id, state, repository, claimed_at, snapshot_title)
+             SELECT id, $4::uuid, 'creating', $5, now(), title FROM src
+             ON CONFLICT (idea_id) DO NOTHING
+             RETURNING (SELECT title FROM src) AS title, (SELECT body FROM src) AS body`,
+            [claim.ideaId, claim.baseVersion, claim.solution, claim.claimId, claim.repository]
+        );
+        return result.rows[0] ?? null;
+    }
+
+    async linkIssue(
+        ideaId: string,
+        claimId: string,
+        from: 'creating' | 'uncertain',
+        number: number,
+        url: string
+    ): Promise<boolean> {
+        const result = await this.pool.query(
+            `UPDATE public.idea_github_issues
+             SET state = 'linked', issue_number = $4, issue_url = $5, linked_at = now()
+             WHERE idea_id = $1 AND claim_id = $2 AND state = $3`,
+            [ideaId, claimId, from, number, url]
+        );
+        return result.rowCount === 1;
+    }
+
+    async markIssueUncertain(ideaId: string, claimId: string): Promise<boolean> {
+        const result = await this.pool.query(
+            `UPDATE public.idea_github_issues SET state = 'uncertain'
+             WHERE idea_id = $1 AND claim_id = $2 AND state = 'creating'`,
+            [ideaId, claimId]
+        );
+        return result.rowCount === 1;
+    }
+
+    async deleteIssueClaim(ideaId: string, claimId: string, state: 'creating' | 'uncertain'): Promise<boolean> {
+        const result = await this.pool.query(
+            'DELETE FROM public.idea_github_issues WHERE idea_id = $1 AND claim_id = $2 AND state = $3',
+            [ideaId, claimId, state]
+        );
+        return result.rowCount === 1;
     }
 
     async apply(mutation: Mutation): Promise<MutationResponse> {
@@ -676,7 +908,7 @@ export class PostgresIdeasStore implements IdeasStore {
             if (!prior) throw error;
             receipt = prior;
         }
-        const row = await this.pool.query<IdeaRow>(`SELECT ${ideaColumns} FROM public.ideas WHERE id = $1`, [
+        const row = await this.pool.query<IdeaRow>(`SELECT ${ideaColumns} FROM ${ideaSource} WHERE i.id = $1`, [
             receipt.resultId,
         ]);
         return { ...receipt, idea: row.rows[0] ? toIdea(row.rows[0]) : null };
@@ -697,6 +929,7 @@ export class PostgresIdeasStore implements IdeasStore {
         await this.pool.query('SELECT mutation_id FROM public.global_note_mutations LIMIT 1');
         await this.pool.query('SELECT id, note_id FROM public.journal_comments LIMIT 1');
         await this.pool.query('SELECT mutation_id, comment_id FROM public.journal_comment_mutations LIMIT 1');
+        await this.pool.query('SELECT idea_id, claim_id, state FROM public.idea_github_issues LIMIT 1');
         await this.pool.query('SELECT id FROM public.tasks LIMIT 1');
         await this.pool.query('SELECT mutation_id FROM public.task_mutations LIMIT 1');
     }

@@ -87,6 +87,9 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         await pool.query(
             await readFile(new URL('../deploy/postgresql/009_note_comments.sql', import.meta.url), 'utf8')
         );
+        await pool.query(
+            await readFile(new URL('../deploy/postgresql/010_idea_github_issues.sql', import.meta.url), 'utf8')
+        );
         store = new PostgresIdeasStore(pool);
     });
 
@@ -414,5 +417,84 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         expect(tasks.filter((task) => task.category === 'home' && !task.deleted).map((task) => task.id)).toEqual([
             ids[2],
         ]);
+    });
+
+    it('migrates to schema 9 and passes the readiness probe', async () => {
+        const version = await pool.query(
+            "SELECT version FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'"
+        );
+        expect(version.rows[0].version).toBe(9);
+        await expect(store.ready()).resolves.toBeUndefined();
+    });
+
+    it('claims an issue once, checks version and solution, and guards every change by claim and state', async () => {
+        const id = randomUUID();
+        await store.apply({
+            kind: 'create',
+            mutationId: randomUUID(),
+            id,
+            createdAt: '2026-10-29T18:00:00.000Z',
+            fields: {
+                title: 'Linked entry',
+                body: 'Body',
+                tags: [],
+                pinned: false,
+                archived: false,
+                solution: 'ferry-tracker',
+                status: 'open',
+                priority: 'high',
+                updatedAt: '2026-10-29T18:00:00.000Z',
+            },
+        });
+        const claim = (claimId: string, baseVersion = 1, solution = 'ferry-tracker') =>
+            store.claimIssue({ ideaId: id, baseVersion, solution, claimId, repository: 'purduepete/ferry-tracker' });
+        const [one, two] = [randomUUID(), randomUUID()];
+        expect(await claim(one, 2)).toBeNull();
+        expect(await claim(one, 1, 'other-app')).toBeNull();
+        const results = await Promise.all([claim(one), claim(two)]);
+        expect(results.filter(Boolean)).toEqual([{ title: 'Linked entry', body: 'Body' }]);
+        const held = (await store.getIssueLink(id))!;
+        expect(held).toMatchObject({
+            state: 'creating',
+            repository: 'purduepete/ferry-tracker',
+            snapshotTitle: 'Linked entry',
+        });
+        expect(await store.markIssueUncertain(id, held.claimId === one ? two : one)).toBe(false);
+        expect(await store.deleteIssueClaim(id, held.claimId, 'uncertain')).toBe(false);
+        expect(await store.linkIssue(id, held.claimId, 'uncertain', 3, 'https://github.com/x/y/issues/3')).toBe(false);
+        expect(await store.markIssueUncertain(id, held.claimId)).toBe(true);
+        expect((await store.list()).find((idea) => idea.id === id)?.githubIssue).toEqual({
+            state: 'uncertain',
+            repository: 'purduepete/ferry-tracker',
+            claimId: held.claimId,
+        });
+        expect(await store.linkIssue(id, held.claimId, 'uncertain', 3, 'https://github.com/x/y/issues/3')).toBe(true);
+        expect(await store.markIssueUncertain(id, held.claimId)).toBe(false);
+        expect(await store.deleteIssueClaim(id, held.claimId, 'uncertain')).toBe(false);
+        // Editing and deleting the entry leave the link and never change its version.
+        const edited = await store.apply({
+            kind: 'update',
+            mutationId: randomUUID(),
+            id,
+            baseVersion: 1,
+            copyId: randomUUID(),
+            fields: {
+                title: 'Edited',
+                body: '',
+                tags: [],
+                pinned: false,
+                archived: false,
+                solution: null,
+                status: 'n/a',
+                priority: 'high',
+                updatedAt: '2026-10-30T18:00:00.000Z',
+            },
+        });
+        expect(edited.idea).toMatchObject({ version: 2, githubIssue: { state: 'linked', number: 3 } });
+        await store.apply({ kind: 'delete', mutationId: randomUUID(), id });
+        expect(await store.getIssueLink(id)).toMatchObject({ state: 'linked', number: 3 });
+        await expect(
+            pool.query('UPDATE public.idea_github_issues SET issue_number = NULL WHERE idea_id = $1', [id])
+        ).rejects.toThrow(/check constraint/);
     });
 });

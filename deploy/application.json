@@ -7,7 +7,7 @@
     "name": "the_workbench",
     "connectionEnvironment": "DATABASE_URL",
     "backendEnvironment": "STORAGE_BACKEND",
-    "schemaVersion": 8,
+    "schemaVersion": 9,
     "migrationsDirectory": "deploy\\postgresql",
     "backupFormat": "custom"
   },
@@ -28,7 +28,8 @@
       "STORAGE_BACKEND": "postgresql",
       "SOLUTIONS_SOURCE": "http://127.0.0.1:18798/sites.json",
       "ALLOWED_ORIGINS": "https://the-workbench.jimlertech.com,https://jimbrownhome1.tail8ad282.ts.net:8802,http://127.0.0.1:8802",
-      "IMAGE_DIRECTORY": "{data}\\images"
+      "IMAGE_DIRECTORY": "{data}\\images",
+      "PUBLIC_ORIGIN": "https://the-workbench.jimlertech.com"
     },
     "secretFile": "app.env",
     "stopFileEnvironment": "SOLUTIONDEPLOY_STOP_FILE"

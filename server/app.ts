@@ -19,6 +19,8 @@ import type { SolutionSource } from './solutions.js';
 import type { IdeasStore } from './store.js';
 import type { OneDriveConfig } from '../shared/oneDrive.js';
 import { createImageRoutes } from './images.js';
+import { createGithubClient, createGithubIssueRoutes, githubTokenFor } from './githubIssues.js';
+import type { GithubClient } from './githubIssues.js';
 
 export function createApp(options: {
     store: IdeasStore;
@@ -28,6 +30,10 @@ export function createApp(options: {
     contentSecurityPolicy?: string;
     oneDrive?: OneDriveConfig | null;
     imageDirectory: string;
+    github?: GithubClient;
+    githubTokenFor?: (owner: string) => string | undefined;
+    publicOrigin?: string;
+    now?: () => number;
 }) {
     const app = express();
     app.disable('x-powered-by');
@@ -66,6 +72,17 @@ export function createApp(options: {
     // Base64 inflates a 10 MiB image by a third, so uploads need more room than the 64kb default.
     app.post('/api/images', express.json({ limit: '15mb' }));
     app.use(express.json({ limit: '64kb' }));
+    app.use(
+        '/api/ideas',
+        createGithubIssueRoutes({
+            store: options.store,
+            solutions: options.solutions,
+            github: options.github ?? createGithubClient(),
+            tokenFor: options.githubTokenFor ?? githubTokenFor(process.env),
+            publicOrigin: options.publicOrigin,
+            now: options.now,
+        })
+    );
     app.get('/api/health', async (_req, res) => {
         try {
             await options.store.ready();
@@ -102,7 +119,13 @@ export function createApp(options: {
             return;
         }
         const disabled = new Set(await options.store.listDisabledSolutions());
-        res.json({ solutions: listed.map((solution) => ({ ...solution, disabled: disabled.has(solution.id) })) });
+        res.json({
+            solutions: listed.map((solution) => ({
+                ...solution,
+                repository: solution.repository ?? null,
+                disabled: disabled.has(solution.id),
+            })),
+        });
     });
     app.post('/api/solution-settings', async (req, res) => {
         const parsed = solutionSettingSchema.safeParse(req.body);

@@ -304,6 +304,38 @@ the setting needs a connection.
 
 [docs/agent.md](docs/agent.md) describes how Copilot reads and updates ideas for a solution.
 
+### Create issue
+
+The solution reader's ellipsis menu has Create issue, which files a GitHub issue in the solution's repository, links it to
+the entry and opens it in a new tab. It replaces the old Create task action for solution entries.
+
+- **Repository.** `/api/solutions` returns `repository` (`owner/repo` or `null`) for each solution, read from Solution
+  Directory's `/deployments.json`. `DEPLOYMENTS_SOURCE` sets that location; without it the server derives it from an
+  http(s) `SOLUTIONS_SOURCE`. A file-path `SOLUTIONS_SOURCE` has no repositories. Only plain
+  `https://github.com/<owner>/<repo>` addresses count; anything else is `null`. Issue creation reads the directory again
+  and fails with 503 if it cannot.
+- **Tokens.** One fine-grained token per owner (Issues read/write, Metadata read) in the app's secret file:
+  `GITHUB_TOKEN_PURDUEPETE` and `GITHUB_TOKEN_JIMLERTECH`. The owner-to-variable map is fixed in code. Tokens are never
+  logged or returned. The server calls only `https://api.github.com`.
+- **Issue.** The title and Markdown details are the entry's at the moment of the request. The issue gets the `factory`
+  label (created when missing) and a hidden `<!-- the-workbench:idea:<id>:claim:<claim> -->` marker.
+- **Images.** GitHub can't load images behind Cloudflare Access, so each uploaded image in the details becomes a link,
+  `[Image: <alt>](<PUBLIC_ORIGIN>/api/images/<id>)`, that opens after the Access sign-in. Other links to uploaded
+  images become absolute. `PUBLIC_ORIGIN` (`https://the-workbench.jimlertech.com` in the manifest) must be a bare
+  http(s) origin; without it the details are sent unchanged.
+- **One issue per entry.** The link lives in `public.idea_github_issues` (migration `010`, schema version 9), separate
+  from the entry, so editing, moving or deleting the entry never changes it. A claim row is written before GitHub is
+  called, so two requests cannot both create an issue. The action is disabled with a reason when the entry has no
+  solution or repository, has unsynced changes, is not on the server yet, or the device is offline.
+- **Unconfirmed results.** A timeout or GitHub error after the request was sent leaves the entry in `creating`, and the
+  menu shows Check issue status. A check links the issue only when it finds the hidden marker. After 10 minutes without
+  a match the state becomes `uncertain`: the menu lists the repository's issues, any issues with the same title by the
+  token's user as candidates, a Link issue # field and Clear issue state. Nothing is retried automatically, and a
+  linked issue cannot be cleared or replaced.
+- **Endpoints.** `POST /api/ideas/:id/github-issue` (`baseVersion`, `repository`), `/github-issue/status` (empty body;
+  checks an existing claim and never creates), `/github-issue/link` (`claimId`, `number`) and `/github-issue/clear`
+  (`claimId`). A request with an outdated `baseVersion` or repository gets 409.
+
 ## Hosting
 
 `deploy/application.json` describes the hosted release: app id `the-workbench`, port 8802, database `the_workbench`, readiness at `/api/health` and
@@ -321,10 +353,13 @@ and moves the schema to version 5. PostgreSQL stores the Unclassified key as `un
 index, links each receipt to its note and moves the schema to version 7.
 `009_note_comments.sql` adds daily-note comments and their receipts, grants the runtime role access to both tables
 and moves the schema to version 8.
+`010_idea_github_issues.sql` adds `idea_github_issues` for Create issue, grants the runtime role access and moves the
+schema to version 9. Existing tables are unchanged.
 Apply pending migrations through
 the reviewed database-change procedure in `Deployment.md` (stop the app, apply them in order as the migrator,
 re-run the `Manage-Postgres.ps1` grant plan, then release). The server reports not ready until all tables
-exist at schema version 8, including daily note ids and titles, receipt note ids, comments and idea priority.
+exist at schema version 9, including daily note ids and titles, receipt note ids, comments, idea priority and issue
+links.
 
 `TEST_DATABASE_URL` runs `tests/journal-postgres.test.ts` against a real database. It drops and recreates `public`, so
 it only runs when the database name ends in `_test`; a disposable container is enough:

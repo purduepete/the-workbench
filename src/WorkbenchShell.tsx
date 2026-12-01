@@ -37,6 +37,7 @@ import { commentaryId, sectionKey, sectionKeys, WHOLE_NOTE } from './commentary'
 import type { GlobalNote } from './globalNotesSync';
 import { formatEntryDate, localDateKey, noteHeading, weekStart } from './journal';
 import type { JournalEntry } from './journal';
+import { GithubIssueActions, IssueMetaLink } from './GithubIssue';
 import { EntryDialog } from './EntryDialog';
 import type { EntryTarget, EntryType } from './EntryDialog';
 import { SolutionsDialog } from './IdeasPage';
@@ -1636,6 +1637,7 @@ export function WorkbenchShell({
                                     </span>
                                 </>
                             )}
+                            {selected.type === 'idea' && <IssueMetaLink link={selected.value.githubIssue} />}
                         </div>
                         <div className="wb-reader-actions">
                             <button
@@ -1747,21 +1749,20 @@ export function WorkbenchShell({
                                                 >
                                                     <Copy size={15} /> Duplicate
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setEditing(
-                                                            newEntry('task', {
-                                                                title: selected.value.title,
-                                                                body: selected.value.body,
-                                                            })
-                                                        );
-                                                        setReaderMenuOpen(false);
-                                                        navigate('/tasks');
-                                                    }}
-                                                >
-                                                    <ListTodo size={15} /> Create task
-                                                </button>
+                                                <GithubIssueActions
+                                                    idea={selected.value}
+                                                    repository={
+                                                        solutionsState.solutions.find(
+                                                            (item) => item.id === selected.value.solution
+                                                        )?.repository
+                                                    }
+                                                    serverVersion={sync.serverVersions.get(selected.value.id)}
+                                                    pending={sync.pendingIds.has(selected.value.id)}
+                                                    mergeIdea={sync.mergeIdea}
+                                                    refresh={sync.refresh}
+                                                    onError={setTaskActionError}
+                                                    onDone={() => setReaderMenuOpen(false)}
+                                                />
                                             </>
                                         )}
                                         <button

@@ -1,4 +1,4 @@
-import type { IdeaPriority, IdeaStatus } from '../shared/contracts';
+import type { GithubIssueLink, IdeaPriority, IdeaStatus } from '../shared/contracts';
 
 export type ThemePreference = 'system' | 'light' | 'midnight';
 export type IdeaView = 'all' | 'pinned' | 'archived';
@@ -17,4 +17,6 @@ export interface Idea {
     solution: string | null;
     status: IdeaStatus;
     priority: IdeaPriority;
+    /** Read-only link to the GitHub issue filed from this entry; it comes from the server. */
+    githubIssue?: GithubIssueLink | null;
 }

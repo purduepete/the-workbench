@@ -8,6 +8,8 @@ import {
     markAttempted,
     queueCreate,
     queueDelete,
+    keepLinkedIssues,
+    mergeServerIdea,
     queueUpdate,
     readSyncState,
     replaceServer,
@@ -228,5 +230,46 @@ describe('readSyncState', () => {
         expect(localIdeas(restored)[0]).toMatchObject({ title: 'Edited by old client', priority: 'medium' });
         await drain(restored, store);
         expect(await store.list()).toMatchObject([{ title: 'Edited by old client', priority: 'medium' }]);
+    });
+});
+
+describe('GitHub issue links', () => {
+    const linked = {
+        state: 'linked',
+        repository: 'purduepete/app',
+        number: 4,
+        url: 'https://github.com/purduepete/app/issues/4',
+    } as const;
+    const row = (githubIssue?: typeof linked | null) => ({ ...idea('Entry', 'a'), version: 2, githubIssue });
+
+    it('shows the link on an entry with a pending edit', () => {
+        const state = {
+            ...queueUpdate({ server: [row(linked)], outbox: [] }, { ...idea('Entry', 'a'), title: 'Edited' }),
+        };
+        expect(localIdeas(state)[0]).toMatchObject({ title: 'Edited', githubIssue: linked });
+    });
+
+    it('keeps a held link when a stale list, mutation response or cross-tab snapshot lacks it', () => {
+        const state: SyncState = { server: [row(linked)], outbox: [] };
+        expect(replaceServer(state, [row(null)]).server[0].githubIssue).toEqual(linked);
+        expect(replaceServer(state, [row()]).server[0].githubIssue).toEqual(linked);
+        expect(keepLinkedIssues(state.server, [row(null)])[0].githubIssue).toEqual(linked);
+        expect(mergeServerIdea(state, row(null)).server[0].githubIssue).toEqual(linked);
+    });
+
+    it('takes only the link from a delayed response and keeps the synced content and version', () => {
+        const current = { ...row(null), title: 'Edited', version: 5 };
+        const merged = mergeServerIdea({ server: [current], outbox: [] }, { ...row(linked), title: 'Old', version: 2 });
+        expect(merged.server[0]).toMatchObject({ title: 'Edited', version: 5, githubIssue: linked });
+    });
+
+    it('does not resurrect deleted rows and adopts a new link or state', () => {
+        const state: SyncState = { server: [row(linked)], outbox: [] };
+        expect(replaceServer(state, []).server).toEqual([]);
+        expect(mergeServerIdea({ server: [], outbox: [] }, row(linked)).server).toEqual([]);
+        const creating = { state: 'creating', repository: 'purduepete/app' } as const;
+        expect(
+            mergeServerIdea({ server: [row(null)], outbox: [] }, row(creating as never)).server[0].githubIssue
+        ).toEqual(creating);
     });
 });

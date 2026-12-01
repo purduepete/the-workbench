@@ -15,6 +15,8 @@ const imageUploadSchema = z.object({
 });
 
 const storedImagePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|gif|webp)$/;
+/** The stored file name without anchors, for finding image paths inside Markdown. */
+export const storedImageIdSource = storedImagePattern.source.slice(1, -1);
 const contentTypes: Record<string, string> = {
     png: 'image/png',
     jpg: 'image/jpeg',

@@ -3,8 +3,10 @@ import type { MutationResponse, ServerIdea } from '../shared/contracts';
 import {
     acknowledge,
     dropEntry,
+    keepLinkedIssues,
     localIdeas,
     markAttempted,
+    mergeServerIdea,
     queueCreate,
     queueDelete,
     queueUpdate,
@@ -51,6 +53,8 @@ export function useIdeasSync() {
     const running = useRef(false);
     const again = useRef(false);
     const retryNeeded = useRef(false);
+    // Bumped when a row arrives outside a full fetch, so a fetch that started earlier cannot overwrite it.
+    const generation = useRef(0);
 
     const commit = useCallback((next: SyncState): string | null => {
         stateRef.current = next;
@@ -95,9 +99,14 @@ export function useIdeasSync() {
                     const result = await readJson<MutationResponse>(response);
                     commit(acknowledge(stateRef.current, entry.mutationId, result));
                 }
+                const startedAt = generation.current;
                 const response = await syncFetch('/api/ideas');
                 if (!response.ok) throw new Error(`Loading ideas failed with HTTP ${response.status}.`);
                 const { ideas } = await readJson<{ ideas: ServerIdea[] }>(response);
+                if (generation.current !== startedAt) {
+                    again.current = true;
+                    continue;
+                }
                 commit(replaceServer(stateRef.current, ideas));
                 readyRef.current = true;
                 setReady(true);
@@ -126,8 +135,10 @@ export function useIdeasSync() {
             if (event.key !== SYNC_STORAGE_KEY) return;
             const next = readSyncState();
             if (next.error) return;
-            stateRef.current = next.state;
-            setState(next.state);
+            generation.current += 1;
+            const merged = { ...next.state, server: keepLinkedIssues(stateRef.current.server, next.state.server) };
+            stateRef.current = merged;
+            setState(merged);
             readyRef.current = true;
             setReady(true);
         };
@@ -162,6 +173,9 @@ export function useIdeasSync() {
 
     const ideas = useMemo(() => localIdeas(state), [state]);
     const waiting = state.outbox.length;
+    // What an issue request needs to know about the server's copy of each entry.
+    const serverVersions = useMemo(() => new Map(state.server.map((row) => [row.id, row.version])), [state.server]);
+    const pendingIds = useMemo(() => new Set(state.outbox.map((entry) => entry.id)), [state.outbox]);
     const status: SyncStatus =
         phase === 'offline'
             ? 'offline'
@@ -182,6 +196,12 @@ export function useIdeasSync() {
         syncError,
         refreshing: phase === 'syncing',
         refresh: sync,
+        serverVersions,
+        pendingIds,
+        mergeIdea: (idea: ServerIdea) => {
+            generation.current += 1;
+            commit(mergeServerIdea(stateRef.current, idea));
+        },
         clearNotice: () => setNotice(null),
         create: (idea: Idea) => change(queueCreate(stateRef.current, idea)),
         update: (idea: Idea) => change(queueUpdate(stateRef.current, idea)),

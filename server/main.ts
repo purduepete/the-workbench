@@ -23,6 +23,12 @@ for (const origin of origins) {
     if (url.origin !== origin || !['http:', 'https:'].includes(url.protocol))
         throw new Error('Invalid ALLOWED_ORIGINS.');
 }
+const publicOrigin = process.env.PUBLIC_ORIGIN?.trim() || undefined;
+if (publicOrigin) {
+    const url = new URL(publicOrigin);
+    if (url.origin !== publicOrigin || !['http:', 'https:'].includes(url.protocol))
+        throw new Error('Invalid PUBLIC_ORIGIN.');
+}
 const html = readFileSync(resolve('dist', 'index.html'), 'utf8');
 const hashes = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
     .filter((match) => match[1].trim())
@@ -64,7 +70,8 @@ const app = createApp({
     store,
     allowedOrigins: origins,
     // Solution Directory's loopback origin on the host; a file path works for local tests.
-    solutions: createSolutionSource(process.env.SOLUTIONS_SOURCE),
+    solutions: createSolutionSource(process.env.SOLUTIONS_SOURCE, 3000, process.env.DEPLOYMENTS_SOURCE),
+    publicOrigin,
     staticDirectory: resolve('dist'),
     contentSecurityPolicy: csp,
     oneDrive,

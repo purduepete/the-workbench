@@ -4268,6 +4268,63 @@ div.markdown-task-text {
 .wb-reader-menu-panel button:focus-visible:not(.pointer-input *) {
     background: var(--hover);
 }
+.wb-reader-menu-panel a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 4px;
+    color: var(--text);
+    text-decoration: none;
+}
+.wb-reader-menu-panel a:hover,
+.wb-reader-menu-panel a:focus-visible:not(.pointer-input *) {
+    background: var(--hover);
+}
+.wb-reader-menu-panel button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.wb-menu-note {
+    display: block;
+    max-width: 220px;
+    padding: 0 8px 6px 31px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: normal;
+}
+.wb-issue-uncertain {
+    width: 250px;
+    font-size: 13px;
+}
+.wb-issue-uncertain p {
+    margin: 0;
+    padding: 6px 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.wb-issue-uncertain ul {
+    margin: 0;
+    padding: 0 8px 0 26px;
+    font-size: 12px;
+}
+.wb-issue-uncertain label {
+    display: grid;
+    gap: 4px;
+    padding: 6px 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.wb-issue-uncertain input {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    background: var(--panel);
+}
+.wb-reader-issue {
+    color: inherit;
+}
 .wb-reader-back {
     display: none;
 }
