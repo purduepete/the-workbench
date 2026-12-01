@@ -955,7 +955,6 @@ export function EntryDialog({
                 aria-label="Resize editor height"
                 aria-valuemin={MIN_HEIGHT}
                 aria-valuenow={height ?? undefined}
-                title="Drag to change height · double-click to fill the screen"
                 tabIndex={0}
                 onPointerDown={startResize}
                 onDoubleClick={() => applyHeight(null)}

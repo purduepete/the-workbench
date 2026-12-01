@@ -1,7 +1,9 @@
+import { chooseSpace, detailsField, openNewEntry, openEntry, reader, saveEntry, titleField } from './fixtures';
+import type { EntryKind, Space, View } from './fixtures';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { expect, test } from '@playwright/test';
-import { openEditor } from './fixtures';
 
 const origin = 'http://127.0.0.1:4193';
 test.use({ serviceWorkers: 'block' });
@@ -30,13 +32,23 @@ test.afterAll(async () => {
     await exited;
 });
 
-for (const editor of [
-    { path: '/ideas', open: 'New idea', save: 'Save idea', title: true },
-    { path: '/notes', open: 'New note', save: 'Save', title: false },
-    { path: '/notes', open: 'Global note', save: 'Save', title: true },
-    { path: '/tasks', open: 'New task', save: 'Save', title: true },
-]) {
-    test(`shows clickable authenticated thumbnails in ${editor.open} without saving temporary URLs`, async ({
+/** Each entry kind, where it is made and how its rows are named in the list. */
+const editors: { name: string; view: View; space: Space; kind?: EntryKind; api: string; task?: boolean }[] = [
+    { name: 'solution', view: 'Everything', space: 'Home', kind: 'Solution', api: 'ideas' },
+    { name: 'task', view: 'Tasks', space: 'Work', api: 'tasks', task: true },
+    { name: 'daily note', view: 'Daily Notes', space: 'Work', api: 'journal' },
+    { name: 'global note', view: 'Global', space: 'Work', api: 'global-notes' },
+];
+
+/** Opens a list row by title. Task rows also have a "Complete <title>" check button, so tasks match by their content. */
+async function openRow(page: Page, title: string, task?: boolean) {
+    if (!task) return openEntry(page, title);
+    await page.locator('.wb-task-content', { hasText: title }).click();
+    await expect(reader(page)).toBeVisible();
+}
+
+for (const editor of editors) {
+    test(`shows clickable authenticated thumbnails in a ${editor.name} without saving temporary URLs`, async ({
         page,
     }) => {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -79,30 +91,24 @@ for (const editor of [
         await page.route(/^https:\/\/southcentralus1-medias\.svc\.ms\/(thumbnail|full)$/, (route) =>
             route.fulfill({ body: imageBody, contentType: 'image/png' })
         );
-        await page.goto(`${origin}${editor.path}`);
-        await openEditor(page, editor.open);
-        const dialog = page.getByRole('dialog');
-        if (editor.title) await dialog.locator('input[name="title"]').fill(`Thumbnail ${editor.open}`);
+        await page.goto(`${origin}/notes`);
+        // The phone rail is found only after the app mounts, so wait before opening it.
+        await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+        await chooseSpace(page, editor.space);
+        const dialog = await openNewEntry(page, { view: editor.view, kind: editor.kind });
+        const title = `Thumbnail ${editor.name}`;
+        await titleField(dialog).fill(title);
         const body = '[Reference photo](https://onedrive.live.com/?id=abc!123)';
-        await dialog.locator('textarea[name="body"]').fill(body);
-        await dialog.getByRole('button', { name: 'Add image link', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Sign in to OneDrive', exact: true }).click();
-        await expect(dialog.getByText('Signed in. Browse OneDrive to select an image.')).toBeVisible();
-        await dialog.getByRole('button', { name: 'Cancel image link', exact: true }).click();
-        if (editor.path === '/notes') {
-            await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
-            await expect(dialog.getByRole('img', { name: 'Reference photo' })).toBeVisible();
-        }
-        await dialog.getByRole('button', { name: editor.save, exact: true }).click();
-        if (editor.open === 'Global note')
-            await page
-                .getByRole('group', { name: 'Filter notes', exact: true })
-                .getByRole('button', { name: 'Global', exact: true })
-                .click();
-        const thumbnail = page.getByRole('img', { name: 'Reference photo' }).last();
+        await detailsField(dialog).fill(body);
+        await saveEntry(page);
+        await openRow(page, title, editor.task);
+        const entry = reader(page);
+        // Thumbnails load only after the user signs in to OneDrive once; the sign-in is kept for this page.
+        await entry.getByRole('button', { name: 'Sign in for thumbnail', exact: true }).click();
+        const thumbnail = entry.getByRole('img', { name: 'Reference photo', exact: true });
         await expect(thumbnail).toBeVisible();
         await expect.poll(() => thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-        const link = page.getByRole('link', { name: 'Reference photo', exact: true }).last();
+        const link = entry.getByRole('link', { name: 'Reference photo', exact: true });
         await expect(link).toHaveAttribute('href', 'https://onedrive.live.com/?id=abc!123');
         await expect(link).toHaveAttribute('target', '_blank');
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -127,17 +133,9 @@ for (const editor of [
         await expect(thumbnail).toBeVisible();
 
         await thumbnail.evaluate((image) => image.dispatchEvent(new Event('error')));
-        await expect(page.getByText('Thumbnail could not load. Open the image in OneDrive.').last()).toBeVisible();
+        await expect(entry.getByText('Thumbnail could not load. Open the image in OneDrive.')).toBeVisible();
         await expect(link).toBeVisible();
-        const api =
-            editor.path === '/notes'
-                ? editor.title
-                    ? 'global-notes'
-                    : 'journal'
-                : editor.path === '/ideas'
-                  ? 'ideas'
-                  : 'tasks';
-        const stored = JSON.stringify(await (await page.request.get(`${origin}/api/${api}`)).json());
+        const stored = JSON.stringify(await (await page.request.get(`${origin}/api/${editor.api}`)).json());
         expect(stored).toContain(body);
         expect(stored).not.toContain('test.files.1drv.com');
         expect(stored).not.toContain('synthetic-test-token');

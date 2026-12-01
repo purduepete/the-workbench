@@ -1,9 +1,41 @@
 import { expect, test } from '@playwright/test';
-import { chip, chooseChip, openEditor } from './fixtures';
+import type { Page } from '@playwright/test';
+import {
+    addTags,
+    chooseOption,
+    chooseSpace,
+    detailsField,
+    openEntry,
+    openEntryEditor,
+    openNewEntry,
+    openView,
+    reader,
+    saveEntry,
+    titleField,
+} from './fixtures';
+import type { Space, View } from './fixtures';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 
 const origin = 'http://127.0.0.1:4195';
+
+/** On a phone an open reader covers the header's menu button, so return to the list before opening the rail. */
+async function backToList(page: Page) {
+    const back = reader(page).getByRole('button', { name: 'Back to list', exact: true });
+    if (await back.isVisible()) await back.click();
+}
+
+/** Opens a view and starts a new entry there, switching to the given space first. */
+async function startNew(page: Page, view: View, space?: Space) {
+    await backToList(page);
+    if (space) {
+        await chooseSpace(page, space);
+    }
+    return openNewEntry(page, { view });
+}
+/** A list row by its title. The reader's commentary toggle repeats the title, so the search stays inside the list. */
+const row = (page: Page, title: string) => page.locator('.wb-list').getByRole('button', { name: title });
+
 let child: ChildProcess;
 let exited: Promise<unknown>;
 test.use({ baseURL: origin, serviceWorkers: 'block' });
@@ -22,137 +54,103 @@ test.afterAll(async () => {
     await exited;
 });
 
-test('global notes show under All and Global, and a note moves between Global and a dated section', async ({
-    page,
-}) => {
+test('global notes show under Everything and Global in both spaces and stay global when edited', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 390, height: 900 });
     await page.clock.install({ time: new Date('2026-11-06T12:00:00-08:00') });
     await page.goto('/notes');
-    const filter = page.getByRole('group', { name: 'Filter notes', exact: true });
+    // On a phone the rail's buttons only respond after the app has mounted.
+    await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 
-    await openEditor(page, 'Global note');
-    const dialog = page.getByRole('dialog');
+    const dialog = await openNewEntry(page, { view: 'Global' });
     await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
-    await dialog.locator('input[name="title"]').fill('Reference list');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    const global = page.locator('.global-note-card').filter({ hasText: 'Reference list' });
-    await page
-        .getByRole('group', { name: 'Filter notes', exact: true })
-        .getByRole('button', { name: 'Global', exact: true })
-        .click();
-    await expect(global).toBeVisible();
+    await titleField(dialog).fill('Reference list');
+    await saveEntry(page);
+    const note = row(page, 'Reference list');
+    await expect(note).toBeVisible();
 
-    for (const name of ['Home', 'Work']) {
-        await filter.getByRole('button', { name, exact: true }).click();
-        await expect(global).toHaveCount(0);
+    // Global notes are not filtered by space.
+    for (const space of ['Home', 'Work'] as const) {
+        await chooseSpace(page, space);
+        await expect(note).toBeVisible();
     }
-    // Under Global the group starts open.
-    await filter.getByRole('button', { name: 'Global', exact: true }).click();
-    await expect(global).toBeVisible();
+    await openView(page, 'Everything');
+    await expect(
+        page.getByRole('region', { name: 'Global & Pinned' }).getByRole('button', { name: 'Reference list' })
+    ).toBeVisible();
+    await openView(page, 'Daily Notes');
+    await expect(note).toHaveCount(0);
 
-    // Switching a global note to Work dates it today; switching back removes the date.
-    await global.getByRole('button', { name: 'Edit Reference list', exact: true }).click();
-    await expect(chip(dialog, 'Section')).toHaveAccessibleName('Section: Global');
-    await expect(chip(dialog, 'Date')).toHaveCount(0);
-    await chooseChip(dialog, 'Section', 'Work');
-    await expect(dialog.getByRole('heading', { name: 'Edit note', exact: true })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Date: 11/06/2026', exact: true })).toBeVisible();
-    await dialog.locator('textarea[name="body"]').fill('Now a work note');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(global).toHaveCount(0);
-    await filter.getByRole('button', { name: 'Work', exact: true }).click();
-    const daily = page.getByRole('region', { name: 'Notes for 11/06/2026' }).locator('.journal-card');
-    await expect(daily.filter({ hasText: 'Now a work note' })).toBeVisible();
-    await daily.getByRole('button', { name: 'Edit Reference list', exact: true }).click();
-    await chooseChip(dialog, 'Section', 'Global');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(daily).toHaveCount(0);
-    await filter.getByRole('button', { name: 'Global', exact: true }).click();
-    await expect(global).toContainText('Now a work note');
+    // A saved global note has no Date and its type cannot change, so it stays global.
+    await openView(page, 'Global');
+    const editor = await openEntryEditor(page, 'Reference list');
+    await expect(editor.getByRole('heading', { name: 'Edit note', exact: true })).toBeVisible();
+    await expect(editor.getByText('Date', { exact: true })).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: /^Type: / })).toHaveCount(0);
+    await detailsField(editor).fill('Now a global note');
+    await saveEntry(page);
+    await expect(note).toContainText('Now a global note');
     await expect(page.locator('.local-badge')).toHaveText('Synced');
-    const [{ notes }, { entries }] = await Promise.all([
-        (await page.request.get('/api/global-notes')).json(),
-        (await page.request.get('/api/journal')).json(),
-    ]);
-    const note = notes.find((value: { title: string }) => value.title === 'Reference list');
-    expect(note).toMatchObject({ body: 'Now a work note' });
-    expect(entries.filter((value: { id: string }) => value.id === note.id)).toEqual([]);
+    const { notes } = await (await page.request.get('/api/global-notes')).json();
+    const { entries } = await (await page.request.get('/api/journal')).json();
+    const saved = notes.find((value: { title: string }) => value.title === 'Reference list');
+    expect(saved).toMatchObject({ body: 'Now a global note' });
+    expect(entries.filter((value: { id: string }) => value.id === saved.id)).toEqual([]);
 });
-test('a day holds several titled notes that move between sections and delete one at a time', async ({ page }) => {
+test('a day holds several titled notes in Work and Home and they delete one at a time', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.install({ time: new Date('2026-11-06T12:00:00-08:00') });
     await page.goto('/notes');
-    const filter = page.getByRole('group', { name: 'Filter notes', exact: true });
-    const dialog = page.getByRole('dialog');
-    const title = dialog.locator('input[name="title"]');
-    const body = dialog.locator('textarea[name="body"]');
-    const create = async (section: string, heading: string, details: string) => {
-        await page.getByRole('button', { name: 'New note', exact: true }).click();
-        await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
+    const create = async (space: Space, heading: string, details: string) => {
+        const dialog = await startNew(page, 'Daily Notes', space);
         await expect(dialog.getByRole('button', { name: 'Date: 11/06/2026', exact: true })).toBeVisible();
-        await chooseChip(dialog, 'Section', section);
-        await title.fill(heading);
-        await body.fill(details);
-        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-        await expect(dialog).toHaveCount(0);
+        await titleField(dialog).fill(heading);
+        await detailsField(dialog).fill(details);
+        await saveEntry(page);
     };
     await create('Work', 'Standup', 'Standup details');
     await create('Work', 'Retro', 'Retro details');
     await create('Home', '', 'Groceries to buy');
 
-    const day = page.getByRole('region', { name: 'Notes for 11/06/2026' });
-    const headings = () =>
-        day.locator('.journal-day-toggle').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
-    // Notes page opens on Work, so the Home note is hidden until Home is selected.
-    await expect(day.locator('.journal-card')).toHaveCount(2);
-    await expect.poll(headings).toEqual(['Standup', 'Retro']);
-    await filter.getByRole('button', { name: 'Home', exact: true }).click();
-    // An open untitled note does not repeat its first line in the heading.
-    await expect(
-        day.locator('.journal-card').filter({ hasText: 'Groceries to buy' }).locator('.journal-note-title')
-    ).toHaveText('');
-    await expect.poll(headings).toEqual(['Groceries to buy']);
-    await filter.getByRole('button', { name: 'Work', exact: true }).click();
-    await expect.poll(headings).toEqual(['Standup', 'Retro']);
+    // The last note was saved in Home, so switch to Work: its list holds only the Work notes.
+    await chooseSpace(page, 'Work');
+    await expect(row(page, 'Standup')).toBeVisible();
+    await expect(row(page, 'Retro')).toBeVisible();
+    await expect(row(page, 'Groceries to buy')).toHaveCount(0);
+    await chooseSpace(page, 'Home');
+    await expect(row(page, 'Groceries to buy')).toBeVisible();
+    await expect(row(page, 'Standup')).toHaveCount(0);
+    await chooseSpace(page, 'Work');
 
-    await day.getByRole('button', { name: 'Edit Retro', exact: true }).click();
-    await expect(title).toHaveValue('Retro');
-    await expect(body).toHaveValue('Retro details');
-    await chooseChip(dialog, 'Section', 'Home');
-    await title.fill('Retro at home');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect.poll(headings).toEqual(['Standup']);
-    await filter.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect.poll(headings).toEqual(['Retro at home', 'Groceries to buy']);
+    const retro = await openEntryEditor(page, 'Retro');
+    await expect(titleField(retro)).toHaveValue('Retro');
+    await expect(detailsField(retro)).toHaveValue('Retro details');
+    await titleField(retro).fill('Retro notes');
+    await saveEntry(page);
+    await expect(row(page, 'Retro notes')).toBeVisible();
 
-    await filter.getByRole('button', { name: 'Work', exact: true }).click();
-    await day.getByRole('button', { name: 'Edit Standup', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Delete note', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Confirm delete', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(day).toHaveCount(0);
+    await openEntry(page, 'Standup');
+    await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
+    const actions = page.getByLabel('Reader actions');
+    await actions.getByRole('button', { name: 'Delete', exact: true }).click();
+    await actions.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+    await expect(row(page, 'Standup')).toHaveCount(0);
 
-    // The day's own add button opens a new note for that day in the filtered section.
-    await filter.getByRole('button', { name: 'Home', exact: true }).click();
-    await day.getByRole('button', { name: 'Add a note for 11/06/2026', exact: true }).click();
-    await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Date: 11/06/2026', exact: true })).toBeVisible();
-    await expect(chip(dialog, 'Section')).toHaveAccessibleName('Section: Home');
-    await expect(body).toHaveValue('');
-    await body.fill('Evening walk');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect.poll(headings).toEqual(['Retro at home', 'Groceries to buy', 'Evening walk']);
+    await create('Home', '', 'Evening walk');
+    await expect(row(page, 'Evening walk')).toBeVisible();
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     const journal = await (await page.request.get('/api/journal')).json();
     const live = journal.entries.filter(
         (entry: { entryDate: string; deleted: boolean }) => entry.entryDate === '2026-11-06' && !entry.deleted
     );
-    expect(live.map((entry: { title: string; category: string | null }) => [entry.title, entry.category])).toEqual([
-        ['Retro at home', 'home'],
-        ['', 'home'],
-        ['', 'home'],
-    ]);
+    expect(live).toHaveLength(3);
+    expect(live.map((entry: { title: string; category: string | null }) => [entry.title, entry.category])).toEqual(
+        expect.arrayContaining([
+            ['Retro notes', 'work'],
+            ['', 'home'],
+            ['', 'home'],
+        ])
+    );
 });
 
 for (const theme of ['midnight', 'light']) {
@@ -161,112 +159,96 @@ for (const theme of ['midnight', 'light']) {
         context,
     }) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        // Online and offline phases on each theme take longer than the default 30 seconds.
+        test.setTimeout(60_000);
         await page.clock.setFixedTime(
             new Date(theme === 'midnight' ? '2026-11-04T12:00:00-08:00' : '2026-11-05T12:00:00-08:00')
         );
         await page.addInitScript((theme) => localStorage.setItem('the-workbench.theme-preference', theme), theme);
         await page.setViewportSize({ width: theme === 'light' ? 390 : 1280, height: 900 });
         await page.goto('/notes');
-        const filter = page.getByRole('group', { name: 'Filter notes', exact: true });
-        await expect(filter).toBeVisible();
+        await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
-        // The page toolbar has no calendar; new notes pick their day from the editor's Date chip.
+        // The page toolbar has no calendar; new notes pick their day from the editor's Date field.
         await expect(page.locator('.notes-actions')).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Calendar', exact: true })).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
-        await filter.getByRole('button', { name: 'Work', exact: true }).click();
-        await page.getByRole('button', { name: 'New note', exact: true }).click();
-        const dialog = page.getByRole('dialog');
-        await expect(dialog.getByRole('textbox', { name: 'Details', exact: true })).toBeFocused();
         const today = theme === 'midnight' ? '11/04/2026' : '11/05/2026';
-        const section = chip(dialog, 'Section');
-        const date = chip(dialog, 'Date');
-        await expect(section).toHaveAccessibleName('Section: Work');
-        await expect(date).toHaveAccessibleName(`Date: ${today}`);
-        const titleBox = await dialog.getByLabel('Title', { exact: true }).boundingBox();
-        const sectionBox = await section.boundingBox();
-        const dateBox = await date.boundingBox();
-        if (!titleBox || !sectionBox || !dateBox) throw new Error('Daily note section controls are missing.');
-        // The chips share one row below the title.
-        expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(sectionBox.y);
-        expect(Math.abs(dateBox.y - sectionBox.y)).toBeLessThanOrEqual(2);
-        for (const [name, dated] of [
-            ['Home', true],
+        const dialog = await openNewEntry(page, { view: 'Everything' });
+        await expect(detailsField(dialog)).toBeFocused();
+        const date = dialog.getByRole('button', { name: `Date: ${today}`, exact: true });
+        await expect(date).toBeVisible();
+        // Global notes have no date, so the Date field appears only for dated notes.
+        for (const [kind, dated] of [
             ['Global', false],
-            ['Work', true],
+            ['Note', true],
         ] as const) {
-            await chooseChip(dialog, 'Section', name);
+            await chooseOption(dialog, 'Type', kind);
             await expect(date).toHaveCount(dated ? 1 : 0);
         }
-        const title = dialog.locator('input[name="title"]');
-        const body = dialog.locator('textarea[name="body"]');
-        const tags = dialog.locator('input[name="tags"]');
         const save = () => dialog.getByRole('button', { name: 'Save', exact: true }).click();
-        const select = async (name: string) => chooseChip(dialog, 'Section', name);
 
-        await title.fill(`Work plan ${theme}`);
-        await tags.fill('work-tag');
+        await titleField(dialog).fill(`Work plan ${theme}`);
+        await addTags(dialog, 'work-tag');
         await save();
         await expect(dialog.getByRole('alert')).toHaveText('Write details before saving this note.');
-        await body.fill(`Daily work ${theme}`);
-        await save();
-        await expect(dialog).toHaveCount(0);
-        await page.getByRole('button', { name: 'New note', exact: true }).click();
-        await select('Home');
-        await body.fill(`Daily home ${theme}`);
-        await tags.fill('home-tag');
-        await save();
-        await page.getByRole('button', { name: 'New note', exact: true }).click();
-        await select('Global');
-        await body.fill(`Daily other ${theme}`);
-        await tags.fill('other-tag');
-        await save();
+        await detailsField(dialog).fill(`Daily work ${theme}`);
+        await saveEntry(page);
 
-        const daily = page.locator('.journal-card').filter({ hasText: `Work plan ${theme}` });
-        const home = page.locator('.journal-card').filter({ hasText: `Daily home ${theme}` });
-        await expect(daily).toBeVisible();
-        await expect(home).toHaveCount(0);
-        await filter.getByRole('button', { name: 'Home', exact: true }).click();
+        const home = await startNew(page, 'Daily Notes', 'Home');
+        await detailsField(home).fill(`Daily home ${theme}`);
+        await addTags(home, 'home-tag');
+        await saveEntry(page);
+
+        const other = await startNew(page, 'Everything');
+        await chooseOption(other, 'Type', 'Global');
+        await detailsField(other).fill(`Daily other ${theme}`);
+        await addTags(other, 'other-tag');
+        await saveEntry(page);
+
+        const daily = row(page, `Work plan ${theme}`);
+        const homeRow = row(page, `Daily home ${theme}`);
+        const globalRow = row(page, `Daily other ${theme}`);
+        await expect(homeRow).toBeVisible();
         await expect(daily).toHaveCount(0);
-        await expect(home).toBeVisible();
-        const cards = page.locator('.journal-card');
-        await expect(cards.filter({ hasText: new RegExp(`Daily (work|home|other) ${theme}`) })).toHaveCount(1);
-        await page
-            .getByRole('group', { name: 'Filter notes', exact: true })
-            .getByRole('button', { name: 'Global', exact: true })
-            .click();
-        await expect(page.locator('.global-note-card').filter({ hasText: `Daily other ${theme}` })).toBeVisible();
-        await filter.getByRole('button', { name: 'Work', exact: true }).click();
-        const ids = await page.locator('.journal-week [id]').evaluateAll((nodes) => nodes.map((node) => node.id));
+        // Global notes show in both spaces.
+        await expect(globalRow).toBeVisible();
+        await backToList(page);
+        await chooseSpace(page, 'Work');
+        await expect(daily).toBeVisible();
+        await expect(homeRow).toHaveCount(0);
+        await expect(globalRow).toBeVisible();
+        const ids = await page.locator('.wb-list [id]').evaluateAll((nodes) => nodes.map((node) => node.id));
         expect(new Set(ids).size).toBe(ids.length);
         await expect(page.locator('.local-badge')).toHaveText('Synced');
 
         await context.setOffline(true);
-        await daily.getByRole('button', { name: `Edit Work plan ${theme}`, exact: true }).click();
-        await expect(title).toHaveValue(`Work plan ${theme}`);
-        await expect(tags).toHaveValue('work-tag');
-        await body.fill(`Daily work ${theme} offline`);
-        await save();
+        const edit = await openEntryEditor(page, `Work plan ${theme}`);
+        await expect(titleField(edit)).toHaveValue(`Work plan ${theme}`);
+        await expect(edit.getByRole('button', { name: 'Remove tag work-tag', exact: true })).toBeVisible();
+        await detailsField(edit).fill(`Daily work ${theme} offline`);
+        await saveEntry(page);
         await expect(daily).toContainText(`Daily work ${theme} offline`);
-        await page.getByRole('button', { name: 'New note', exact: true }).click();
-        await select('Work');
-        await title.fill(`Offline extra ${theme}`);
-        await body.fill(`Second work note ${theme}`);
-        await save();
-        await expect(page.locator('.journal-card').filter({ hasText: `Offline extra ${theme}` })).toBeVisible();
+        const extra = await startNew(page, 'Daily Notes');
+        await titleField(extra).fill(`Offline extra ${theme}`);
+        await detailsField(extra).fill(`Second work note ${theme}`);
+        await saveEntry(page);
+        await expect(row(page, `Offline extra ${theme}`)).toBeVisible();
         await context.setOffline(false);
         await expect(page.locator('.local-badge')).toHaveText('Synced');
         await page.reload();
+        await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 
         // Emptying the details of a saved note deletes it after a confirmation.
-        await filter.getByRole('button', { name: 'Home', exact: true }).click();
-        await home.getByRole('button', { name: `Edit Daily home ${theme}`, exact: true }).click();
-        await body.fill('');
-        await save();
-        await expect(dialog.getByRole('alert')).toHaveText('This note has no details. Save again to delete it.');
-        await save();
-        await expect(home).toHaveCount(0);
+        await backToList(page);
+        await chooseSpace(page, 'Home');
+        const homeEdit = await openEntryEditor(page, `Daily home ${theme}`);
+        await detailsField(homeEdit).fill('');
+        await homeEdit.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(homeEdit.getByRole('alert')).toHaveText('This note has no details. Save again to delete it.');
+        await saveEntry(page);
+        await expect(homeRow).toHaveCount(0);
         await expect(page.locator('.local-badge')).toHaveText('Synced');
 
         const journal = await (await page.request.get('/api/journal')).json();

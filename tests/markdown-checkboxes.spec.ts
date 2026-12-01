@@ -1,24 +1,41 @@
-import { expect, test } from './fixtures';
+import {
+    chooseSpace,
+    detailsField,
+    expect,
+    openEntry,
+    openNewEntry,
+    reader,
+    saveEntry,
+    test,
+    titleField,
+} from './fixtures';
+import type { Page } from './fixtures';
 
 const body = ['Shopping', '', '- [ ] Buy milk', '- [x] Call Sam'].join('\n');
 
-test('ticking an idea checklist item saves it, survives reload and stays read-only in preview', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/ideas');
-    await page.getByRole('button', { name: 'New idea', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Checklist idea');
-    await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-    await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
-    await expect(dialog.getByRole('checkbox', { name: 'Buy milk', exact: true })).toBeDisabled();
-    await dialog.getByRole('button', { name: 'Save idea', exact: true }).click();
+const taskRow = (page: Page, title: string) =>
+    page.locator('.wb-task-row').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title}$`) }) });
 
-    const card = page.getByRole('article', { name: 'Checklist idea', exact: true });
-    const milk = card.getByRole('checkbox', { name: 'Buy milk', exact: true });
-    const sam = card.getByRole('checkbox', { name: 'Call Sam', exact: true });
+test('ticking a solution checklist item saves it, survives reload and stays read-only in preview', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/notes');
+    await chooseSpace(page, 'Home');
+    const dialog = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
+    await titleField(dialog).fill('Checklist idea');
+    await detailsField(dialog).fill(body);
+    await dialog
+        .getByRole('group', { name: 'Details mode', exact: true })
+        .getByRole('button', { name: 'Preview', exact: true })
+        .click();
+    await expect(dialog.getByRole('checkbox', { name: 'Buy milk', exact: true })).toBeDisabled();
+    await saveEntry(page);
+
+    await openEntry(page, 'Checklist idea');
+    const milk = reader(page).getByRole('checkbox', { name: 'Buy milk', exact: true });
+    const sam = reader(page).getByRole('checkbox', { name: 'Call Sam', exact: true });
     await expect(milk).not.toBeChecked();
     await expect(sam).toBeChecked();
-    await expect(card.locator('.task-list-item[data-checked="true"] .markdown-task-text')).toHaveCSS(
+    await expect(reader(page).locator('.task-list-item[data-checked="true"] .markdown-task-text')).toHaveCSS(
         'text-decoration-line',
         'line-through'
     );
@@ -35,57 +52,54 @@ test('ticking an idea checklist item saves it, survives reload and stays read-on
         })
         .toBe(['Shopping', '', '- [x] Buy milk', '- [ ] Call Sam'].join('\n'));
     await page.reload();
-    await expect(
-        page.getByRole('article', { name: 'Checklist idea' }).getByRole('checkbox', { name: 'Buy milk' })
-    ).toBeChecked();
+    await openEntry(page, 'Checklist idea');
+    await expect(reader(page).getByRole('checkbox', { name: 'Buy milk', exact: true })).toBeChecked();
 });
 
 test('ticking a task checklist item saves the task details', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/tasks');
-    await page.getByRole('button', { name: 'New task', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Checklist task');
-    await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    const row = page.getByRole('listitem', { name: 'Checklist task', exact: true });
-    const milk = row.getByRole('checkbox', { name: 'Buy milk', exact: true });
+    await page.goto('/notes');
+    const dialog = await openNewEntry(page, { view: 'Tasks' });
+    await titleField(dialog).fill('Checklist task');
+    await detailsField(dialog).fill(body);
+    await saveEntry(page);
+    const row = taskRow(page, 'Checklist task');
+    await row.locator('.wb-task-content').click();
+    const milk = reader(page).getByRole('checkbox', { name: 'Buy milk', exact: true });
     await milk.click();
     await expect(milk).toBeChecked();
-    await expect(row.getByRole('checkbox', { name: 'Complete Checklist task', exact: true })).not.toBeChecked();
+    // Ticking the last open step completes the task, and completed tasks are hidden by default.
+    await expect(reader(page).locator('.wb-task-status')).toHaveText('Done');
+    await expect(row).toBeHidden();
+
     await page.reload();
-    await expect(
-        page.getByRole('listitem', { name: 'Checklist task' }).getByRole('checkbox', { name: 'Buy milk' })
-    ).toBeChecked();
+    await page
+        .getByRole('button', { name: /^Show \d+ done$/ })
+        .first()
+        .click();
+    await taskRow(page, 'Checklist task').locator('.wb-task-content').click();
+    await expect(reader(page).getByRole('checkbox', { name: 'Buy milk', exact: true })).toBeChecked();
 });
 
-test('clicking task checkboxes neither expands the details nor focuses the row open', async ({ page }) => {
+test('clicking task checkboxes in the reader keeps the task open, and completing it marks it done', async ({
+    page,
+}) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/tasks');
-    await page.getByRole('button', { name: 'New task', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Long checklist task');
+    await page.goto('/notes');
+    const dialog = await openNewEntry(page, { view: 'Tasks' });
+    await titleField(dialog).fill('Long checklist task');
     const items = ['Gutters', 'Furnace filter', 'Smoke alarms', 'Paint fence', 'Rake leaves'];
-    await dialog
-        .getByRole('textbox', { name: 'Details', exact: true })
-        .fill(items.map((item) => `- [ ] ${item}`).join('\n'));
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    const row = page.getByRole('listitem', { name: 'Long checklist task', exact: true });
-    const details = row.locator('.task-details');
-    const isExpanded = () => details.evaluate((node) => node.scrollHeight <= node.clientHeight + 1);
-    await page.mouse.move(0, 0);
-    await expect.poll(isExpanded).toBe(false);
+    await detailsField(dialog).fill(items.map((item) => `- [ ] ${item}`).join('\n'));
+    await saveEntry(page);
+    const row = taskRow(page, 'Long checklist task');
+    await row.locator('.wb-task-content').click();
+    await expect(reader(page).getByRole('heading', { name: 'Long checklist task', exact: true })).toBeVisible();
 
-    // Click a checklist box and leave the pointer resting on it past the hover delay.
-    await row.getByRole('checkbox', { name: 'Gutters', exact: true }).click();
-    await page.waitForTimeout(1500);
-    await expect(row.getByRole('checkbox', { name: 'Gutters', exact: true })).toBeChecked();
-    expect(await isExpanded()).toBe(false);
+    await reader(page).getByRole('checkbox', { name: 'Gutters', exact: true }).click();
+    await expect(reader(page).getByRole('checkbox', { name: 'Gutters', exact: true })).toBeChecked();
+    await expect(reader(page).getByRole('heading', { name: 'Long checklist task', exact: true })).toBeVisible();
 
-    // Completing the task with the mouse leaves it collapsed, even when the row itself receives focus (Safari).
-    await row.getByRole('checkbox', { name: 'Complete Long checklist task', exact: true }).click();
-    await row.evaluate((node) => (node as HTMLElement).focus());
-    await page.waitForTimeout(500);
-    await expect(row).toHaveAttribute('data-completed', 'true');
-    expect(await isExpanded()).toBe(false);
+    await row.getByRole('button', { name: 'Complete Long checklist task', exact: true }).click();
+    await expect(reader(page).locator('.wb-task-status')).toHaveText('Done');
+    await expect(reader(page).getByRole('heading', { name: 'Long checklist task', exact: true })).toBeVisible();
 });

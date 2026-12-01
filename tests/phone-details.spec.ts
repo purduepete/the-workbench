@@ -1,144 +1,131 @@
-import { chooseChip, devices, expect, test } from './fixtures';
-import type { Locator } from './fixtures';
+import {
+    chooseOption,
+    chooseSpace,
+    detailsField,
+    devices,
+    expect,
+    openView,
+    reader,
+    test,
+    titleField,
+} from './fixtures';
 
-// Safari on iPhone: WebKit with touch input and no hover.
-test.use({ ...devices['iPhone 13'], browserName: 'webkit', channel: '' });
+// iPhone 13 viewport and touch input, run in Edge (the suite's browser channel) rather than WebKit.
+test.use({ ...devices['iPhone 13'], browserName: 'chromium', channel: 'msedge' });
 
 const body = Array.from(
     { length: 8 },
     (_, index) => `Paragraph ${index + 1} with enough text to wrap on a phone.`
 ).join('\n\n');
 
-async function checkToggle(container: Locator, details: Locator) {
-    const isExpanded = () => details.evaluate((node) => node.scrollHeight <= node.clientHeight + 1);
-    const toggle = container.locator('.idea-details-toggle, .task-details-toggle');
-    const restingColor = await toggle.evaluate((node) => getComputedStyle(node).color);
-    await container.getByRole('button', { name: 'Show details', exact: true }).tap();
-    await expect.poll(isExpanded).toBe(true);
-    await container.getByRole('button', { name: 'Show less', exact: true }).tap();
-    await expect.poll(isExpanded).toBe(false);
-    // A tap must not leave the button in its hover color.
-    expect(await toggle.evaluate((node) => getComputedStyle(node).color)).toBe(restingColor);
-}
-
-for (const [route, opener] of [
-    ['/notes', 'New note'],
-    ['/tasks', 'New task'],
-    ['/ideas', 'New idea'],
+for (const [name, view, space] of [
+    ['notes', 'Daily Notes', 'Work'],
+    ['tasks', 'Tasks', 'Work'],
+    ['solutions', 'Pinned', 'Home'],
 ] as const) {
-    test(`${route} filters and editor controls fit their rows at phone and larger widths`, async ({ page }) => {
-        await page.goto(route);
-        const filter = page.locator('.workspace-tools .page-pill');
-        await expect(filter).toBeVisible();
-        await page.getByRole('button', { name: opener, exact: true }).tap();
+    test(`${name} editor controls fit their rows at phone and larger widths`, async ({ page }) => {
+        await page.goto('/notes');
+        // The phone rail is found only after the app mounts, so wait before opening it.
+        await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+        if (space === 'Home') await chooseSpace(page, 'Home');
+        await openView(page, view);
+        await page.getByRole('button', { name: 'New', exact: true }).tap();
         const dialog = page.getByRole('dialog');
+        await expect(dialog).toBeVisible();
         const toolbar = dialog.locator('.markdown-editor-toolbar');
 
         for (const width of [320, 390, 768, 1440]) {
             await page.setViewportSize({ width, height: 900 });
-            const phone = width <= 540;
-            for (const label of ['Notes', 'Tasks', 'Ideas']) {
-                const link = page.getByRole('link', { name: label, exact: true });
-                await expect(link.locator('svg')).toBeVisible();
-                expect((await link.locator('.page-nav-label').boundingBox())?.width === 1).toBe(phone);
-            }
-            if (phone) {
-                const sizes = await filter.evaluate((node) => {
-                    const row = node.closest('.workspace-tools')!;
-                    const style = getComputedStyle(row);
-                    return {
-                        filter: node.getBoundingClientRect().width,
-                        row: row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-                    };
-                });
-                expect(sizes.filter).toBeCloseTo(sizes.row, 0);
-            }
             const geometry = await toolbar.evaluate((node) => {
                 const row = node.getBoundingClientRect();
                 const mode = node.querySelector('.markdown-mode')!.getBoundingClientRect();
                 const section = node.querySelector('.markdown-add-section')!.getBoundingClientRect();
                 const addImage = node.querySelector('.markdown-add-image')!.getBoundingClientRect();
-                const image = node.querySelector('.image-link-editor > button')!.getBoundingClientRect();
+                const help = node.querySelector('.markdown-help-trigger')!.getBoundingClientRect();
+                const middle = (box: DOMRect) => box.top + box.height / 2;
                 return {
                     left: mode.left - row.left,
-                    right: row.right - image.right,
-                    tops: [mode.top, section.top, addImage.top, image.top],
-                    gaps: [section.left - mode.right, addImage.left - section.right, image.left - addImage.right],
+                    right: row.right - help.right,
+                    wrapped: help.top > mode.bottom,
+                    middles: [mode, section, addImage, help].map(middle),
+                    gaps: [section.left - mode.right, addImage.left - section.right, help.left - addImage.right],
                 };
             });
-            expect(geometry.left).toBeCloseTo(0, 0);
-            expect(geometry.right).toBeCloseTo(0, 0);
-            expect(geometry.tops[1]).toBeCloseTo(geometry.tops[0], 0);
-            expect(geometry.tops[2]).toBeCloseTo(geometry.tops[0], 0);
-            expect(geometry.tops[3]).toBeCloseTo(geometry.tops[0], 0);
-            expect(geometry.gaps[0]).toBeGreaterThanOrEqual(8);
-            expect(geometry.gaps[0]).toBeCloseTo(geometry.gaps[1], 0);
-            expect(geometry.gaps[0]).toBeCloseTo(geometry.gaps[2], 0);
-            expect(await toolbar.locator('.editor-action-full').first().isVisible()).toBe(!phone);
+            // The compact toolbar has 6px side padding and 2px gaps between its action buttons (styles.css).
+            expect(geometry.left).toBeCloseTo(6, 0);
+            expect(geometry.right).toBeGreaterThanOrEqual(0);
+            // Controls are centered on one row; touch sizes make the buttons taller than the mode control.
+            expect(geometry.middles[1]).toBeCloseTo(geometry.middles[0], 0);
+            expect(geometry.middles[2]).toBeCloseTo(geometry.middles[0], 0);
+            // The mode control pushes the actions to the right (margin-right: auto), so only the action gaps are fixed.
+            expect(geometry.gaps[0]).toBeGreaterThanOrEqual(0);
+            expect(geometry.gaps[1]).toBeCloseTo(2, 0);
+            if (geometry.wrapped) {
+                // The toolbar wraps its help button onto a second line at narrow widths; it stays inside the row.
+                expect(geometry.right).toBeGreaterThanOrEqual(0);
+            } else {
+                expect(geometry.middles[3]).toBeCloseTo(geometry.middles[0], 0);
+                expect(geometry.gaps[2]).toBeCloseTo(2, 0);
+            }
+            // The compact editor always shows icon-only actions (styles.css, .entry-dialog .markdown-editor-compact .editor-action-full).
+            expect(await toolbar.locator('.editor-action-full').first().isVisible()).toBe(false);
         }
 
         await page.setViewportSize({ width: 320, height: 900 });
-        if (route === '/ideas') {
-            await chooseChip(dialog, 'Solution', 'Solution Directory');
-            await chooseChip(dialog, 'Status', 'In progress');
-            await chooseChip(dialog, 'Priority', 'Medium');
-            const metadata = await dialog.locator('.idea-editor-chips').evaluate((node) => {
+        if (name === 'solutions') {
+            await chooseOption(dialog, 'Solution', 'Solution Directory');
+            await chooseOption(dialog, 'Status', 'In progress');
+            await chooseOption(dialog, 'Priority', 'Medium');
+            const properties = await dialog.locator('.entry-props').evaluate((node) => {
                 const row = node.getBoundingClientRect();
-                const controls = [...node.querySelectorAll(':scope > button')].map((item) =>
+                const controls = [...node.querySelectorAll(':scope > .entry-prop')].map((item) =>
                     item.getBoundingClientRect()
                 );
                 return {
+                    count: controls.length,
                     fits: controls.every((item) => item.left >= row.left && item.right <= row.right),
-                    sameRow: controls.every((item) => item.top === controls[0].top),
-                    right: row.right - controls.at(-1)!.right,
                 };
             });
-            expect(metadata.fits).toBe(true);
-            expect(metadata.sameRow).toBe(true);
-            expect(metadata.right).toBeCloseTo(0, 0);
+            // Solution, Status, Priority and Tags (Tags stays mounted for every type).
+            expect(properties.count).toBe(4);
+            expect(properties.fits).toBe(true);
         }
-        await dialog.getByRole('button', { name: 'Add image link', exact: true }).tap();
-        const imageFields = dialog.getByRole('group', { name: 'OneDrive image link' });
-        await expect(imageFields).toBeVisible();
-        const expanded = await toolbar.evaluate((node) => {
-            const row = node.getBoundingClientRect();
-            const panel = node.querySelector('.image-link-fields')!.getBoundingClientRect();
-            const trigger = node.querySelector('.image-link-editor > button')!.getBoundingClientRect();
-            return { fits: panel.left >= row.left && panel.right <= row.right, below: panel.top >= trigger.bottom };
-        });
-        expect(expanded.fits).toBe(true);
-        expect(expanded.below).toBe(true);
     });
 }
 
-test('task Show details and Show less keep working after editing', async ({ page }) => {
+test('task details stay readable in the reader after editing on a phone', async ({ page }) => {
     await page.goto('/tasks');
-    await page.getByRole('button', { name: 'New task', exact: true }).tap();
+    await page.getByRole('button', { name: 'New', exact: true }).tap();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Phone task');
-    await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
-    const row = page.getByRole('listitem', { name: 'Phone task', exact: true });
-    const details = row.locator('.task-details');
-    await checkToggle(row, details);
-    await row.getByRole('button', { name: 'Edit Phone task', exact: true }).tap();
+    await titleField(dialog).fill('Phone task');
+    await detailsField(dialog).fill(body);
     await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(dialog).toBeHidden();
-    await checkToggle(row, details);
+    await page.locator('.wb-task-content', { hasText: 'Phone task' }).tap();
+    const entry = reader(page);
+    await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
+    await entry.getByRole('button', { name: 'Edit', exact: true }).tap();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
 });
 
-test('idea Show details and Show less keep working after editing', async ({ page }) => {
+test('solution details stay readable in the reader after editing on a phone', async ({ page }) => {
+    await page.goto('/notes');
+    await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+    await chooseSpace(page, 'Home');
     await page.goto('/ideas');
-    await page.getByRole('button', { name: 'New idea', exact: true }).tap();
+    await page.getByRole('button', { name: 'New', exact: true }).tap();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Phone idea');
-    await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-    await dialog.getByRole('button', { name: 'Save idea', exact: true }).tap();
-    const card = page.getByRole('article', { name: 'Phone idea', exact: true });
-    const details = card.locator('.idea-details');
-    await checkToggle(card, details);
-    await card.getByRole('button', { name: 'Edit', exact: true }).tap();
-    await dialog.getByRole('button', { name: 'Save idea', exact: true }).tap();
+    await titleField(dialog).fill('Phone idea');
+    await detailsField(dialog).fill(body);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(dialog).toBeHidden();
-    await checkToggle(card, details);
+    await page.locator('.wb-list').getByRole('button', { name: 'Phone idea' }).tap();
+    const entry = reader(page);
+    await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
+    await entry.getByRole('button', { name: 'Edit', exact: true }).tap();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
 });

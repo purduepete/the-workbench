@@ -1,7 +1,12 @@
-import { expect, test, openEditor } from './fixtures';
+import { expect, test } from '@playwright/test';
+import { chooseSpace, detailsField, openNewEntry, openView, rail, saveEntry, titleField } from './fixtures';
+import type { Page } from './fixtures';
 import { localDateKey } from '../src/journal';
 import type { ServerGlobalNote, ServerIdea, ServerJournalEntry } from '../shared/contracts';
 import type { ServerTask } from '../shared/tasks';
+
+/** A list row by its title. The reader's commentary toggle repeats the title, so the search stays inside the list. */
+const row = (page: Page, title: string) => page.locator('.wb-list').getByRole('button', { name: title });
 
 test('first visit prepares a new offline tab, all edit queues survive reload and reconnect once', async ({
     page,
@@ -14,49 +19,52 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
     const globalTitle = `Offline reference ${suffix}`;
     const taskTitle = `Offline task ${suffix}`;
     const journalBody = `Offline journal ${suffix}`;
-    await page.goto('/ideas');
+    await page.goto('/notes');
+    // Solutions exist only in Home; the space choice is saved, so the offline tab opens in Home too.
+    await chooseSpace(page, 'Home');
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
     await context.setOffline(true);
     const offline = await context.newPage();
     await offline.goto('/notes');
-    await expect(offline.getByRole('heading', { name: 'The Workbench' })).toBeVisible();
+    await expect(rail(offline)).toBeVisible();
     await expect(offline.locator('.local-badge')).toHaveText('Offline');
 
-    await offline.getByRole('button', { name: 'New note', exact: true }).click();
-    let dialog = offline.getByRole('dialog');
-    await dialog.locator('textarea[name="body"]').fill(journalBody);
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await openEditor(offline, 'Global note');
-    dialog = offline.getByRole('dialog');
-    await dialog.locator('input[name="title"]').fill(globalTitle);
-    await dialog.locator('textarea[name="body"]').fill('Saved without Internet');
-    await dialog.getByRole('button', { name: 'Save' }).click();
+    let dialog = await openNewEntry(offline, { view: 'Daily Notes' });
+    await detailsField(dialog).fill(journalBody);
+    await saveEntry(offline);
+    dialog = await openNewEntry(offline, { view: 'Global' });
+    await titleField(dialog).fill(globalTitle);
+    await detailsField(dialog).fill('Saved without Internet');
+    await saveEntry(offline);
     await offline.reload();
-    await expect(offline.getByRole('paragraph').filter({ hasText: journalBody })).toBeVisible();
-    await offline
-        .getByRole('group', { name: 'Filter notes', exact: true })
-        .getByRole('button', { name: 'Global', exact: true })
-        .click();
-    await expect(offline.getByRole('heading', { name: globalTitle })).toBeVisible();
+    await expect(row(offline, journalBody)).toBeVisible();
+    await openView(offline, 'Global');
+    await expect(row(offline, globalTitle)).toBeVisible();
 
     await offline.goto('/ideas');
-    await offline.getByRole('button', { name: 'New idea', exact: true }).click();
-    dialog = offline.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill(ideaTitle);
-    await dialog.getByRole('button', { name: 'Save idea' }).click();
+    dialog = await openNewEntry(offline);
+    await titleField(dialog).fill(ideaTitle);
+    await saveEntry(offline);
     await offline.reload();
-    await expect(offline.getByRole('heading', { name: ideaTitle })).toBeVisible();
+    await expect(row(offline, ideaTitle)).toBeVisible();
 
     await offline.goto('/tasks');
-    await offline.getByRole('button', { name: 'New task', exact: true }).click();
-    dialog = offline.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill(taskTitle);
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await offline.getByRole('checkbox', { name: `Complete ${taskTitle}`, exact: true }).check();
+    dialog = await openNewEntry(offline);
+    await titleField(dialog).fill(taskTitle);
+    await saveEntry(offline);
+    await offline.getByRole('button', { name: `Complete ${taskTitle}`, exact: true }).click();
+    // Completed tasks are hidden by default; show them so the reload check can find the task.
+    await offline
+        .locator('.wb-topbar')
+        .getByRole('button', { name: /^Show \d+ done$/ })
+        .click();
     await offline.reload();
-    await expect(offline.getByRole('checkbox', { name: `Reopen ${taskTitle}`, exact: true })).toBeChecked();
+    await expect(offline.getByRole('button', { name: `Mark ${taskTitle} incomplete`, exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+    );
     await expect(offline.locator('.local-badge')).toHaveText(/Offline, \d+ changes? waiting/);
 
     for (const theme of ['Light', 'Midnight']) {
@@ -64,9 +72,9 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
         await offline.getByRole('radio', { name: theme, exact: true }).click();
         await offline.keyboard.press('Escape');
         const src = theme === 'Light' ? '/favicon-light.svg' : '/favicon.svg';
-        await expect(offline.locator('.brand-mark img')).toHaveAttribute('src', src);
+        await expect(offline.locator('.wb-brand img')).toHaveAttribute('src', src);
         await expect
-            .poll(() => offline.locator('.brand-mark img').evaluate((image: HTMLImageElement) => image.naturalWidth))
+            .poll(() => offline.locator('.wb-brand img').evaluate((image: HTMLImageElement) => image.naturalWidth))
             .toBeGreaterThan(0);
     }
 
@@ -86,49 +94,48 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
 });
 
 test('a cached shell without downloaded records still allows offline capture', async ({ page, context }) => {
-    await page.goto('/ideas');
+    await page.goto('/notes');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     await page.evaluate(() => localStorage.clear());
     await context.setOffline(true);
     await page.reload();
-    await page.getByRole('button', { name: 'New idea', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('First local offline idea');
-    await dialog.getByRole('button', { name: 'Save idea' }).click();
-    await expect(page.getByRole('heading', { name: 'First local offline idea' })).toBeVisible();
+    await chooseSpace(page, 'Home');
+    const idea = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
+    await titleField(idea).fill('First local offline idea');
+    await saveEntry(page);
+    await expect(row(page, 'First local offline idea')).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'First local offline idea' })).toBeVisible();
+    await expect(row(page, 'First local offline idea')).toBeVisible();
     await page.goto('/notes');
-    await page.getByRole('button', { name: 'New note', exact: true }).click();
-    await page.getByRole('dialog').locator('textarea[name="body"]').fill('First local offline journal');
-    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('paragraph').filter({ hasText: 'First local offline journal' })).toBeVisible();
+    const journal = await openNewEntry(page, { view: 'Daily Notes' });
+    await detailsField(journal).fill('First local offline journal');
+    await saveEntry(page);
+    await expect(row(page, 'First local offline journal')).toBeVisible();
     await page.goto('/tasks');
-    await page.getByRole('button', { name: 'New task', exact: true }).click();
-    await page.getByRole('dialog').getByLabel('Title', { exact: true }).fill('First local offline task');
-    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    const task = await openNewEntry(page, { view: 'Tasks' });
+    await titleField(task).fill('First local offline task');
+    await saveEntry(page);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'First local offline task' })).toBeVisible();
+    await expect(page.locator('.wb-task-content', { hasText: 'First local offline task' })).toBeVisible();
 });
 
 test('stalled API requests time out, preserve a queued edit and recover without an online event', async ({ page }) => {
     test.setTimeout(50_000);
+    await page.goto('/notes');
+    await chooseSpace(page, 'Home');
     await page.goto('/ideas');
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     await page.route('**/api/**', () => undefined);
-    await page.getByRole('button', { name: 'Refresh ideas', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Refresh ideas', exact: true })).toHaveAttribute(
-        'data-refreshing',
-        'false',
-        { timeout: 13_000 }
-    );
+    const refresh = page.getByRole('button', { name: 'Refresh all', exact: true });
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toBeEnabled({ timeout: 13_000 });
     await expect(page.locator('.local-badge')).toHaveText('Sync paused');
     expect(await page.evaluate(() => navigator.onLine)).toBe(true);
-    await page.getByRole('button', { name: 'New idea', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Saved during Internet outage');
-    await dialog.getByRole('button', { name: 'Save idea' }).click();
-    await expect(page.getByRole('heading', { name: 'Saved during Internet outage' })).toBeVisible();
+    const idea = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
+    await titleField(idea).fill('Saved during Internet outage');
+    await saveEntry(page);
+    await expect(page.getByRole('button', { name: 'Saved during Internet outage' })).toBeVisible();
     await expect(page.locator('.local-badge')).toHaveText('Sync paused, 1 change waiting', { timeout: 13_000 });
     await page.unroute('**/api/**');
     await expect(page.locator('.local-badge')).toHaveText('Synced', { timeout: 35_000 });

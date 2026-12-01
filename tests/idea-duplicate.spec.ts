@@ -1,65 +1,86 @@
-import { chooseChip, expect, test, closeDialog } from './fixtures';
+import {
+    addTags,
+    chooseOption,
+    chooseSpace,
+    closeDialog,
+    detailsField,
+    entryDialog,
+    expect,
+    openEntry,
+    openEntryEditor,
+    openNewEntry,
+    reader,
+    saveEntry,
+    test,
+    titleField,
+} from './fixtures';
+import type { Page } from './fixtures';
+
+async function readerAction(page: Page, name: string) {
+    await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByLabel('Reader actions').getByRole('button', { name, exact: true }).click();
+}
+
+// On a phone an open reader covers the list and header, so close it before opening another row or the New button.
+async function backToList(page: Page) {
+    const back = reader(page).getByRole('button', { name: 'Back to list', exact: true });
+    if (await back.isVisible()) await back.click();
+}
 
 for (const theme of ['midnight', 'light']) {
-    test(`duplicate opens an independent idea draft in ${theme}`, async ({ page }) => {
+    test(`duplicate opens an independent solution draft in ${theme}`, async ({ page }) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.addInitScript((value) => localStorage.setItem('the-workbench.theme-preference', value), theme);
         await page.setViewportSize({ width: theme === 'light' ? 390 : 1280, height: 900 });
-        await page.goto('/ideas');
+        await page.goto('/notes');
+        // showRail checks the phone menu without waiting, so let the shell render first.
+        await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+        await chooseSpace(page, 'Home');
         const title = `Original ${theme}`;
         const body = '**Copy these details**\n\n- First item\n- Second item';
-        await page.getByRole('button', { name: 'New idea', exact: true }).click();
-        const dialog = page.getByRole('dialog');
-        await dialog.getByLabel('Title', { exact: true }).fill(title);
-        await dialog.getByRole('textbox', { name: 'Details', exact: true }).fill(body);
-        await dialog.locator('input[name="tags"]').fill('copy, example');
-        await dialog.getByRole('button', { name: 'Solution: No solution', exact: true }).click();
-        await page.getByRole('option', { name: 'Ferry Tracker', exact: true }).click();
-        await chooseChip(dialog, 'Status', 'In progress');
-        await dialog.getByRole('button', { name: 'Save idea', exact: true }).click();
-        const original = page.getByRole('article', { name: title, exact: true });
-        const footerActions = original.locator('.idea-card-bottom .card-action');
-        await expect(footerActions).toHaveCount(3);
-        await expect(footerActions.nth(1)).toHaveAttribute('aria-label', `Duplicate ${title}`);
-        await expect(footerActions.nth(2)).toHaveAttribute('aria-label', 'Edit');
-        for (const action of await footerActions.all()) {
-            await expect(action).toHaveText('');
-            await expect(action.locator('svg')).toHaveCount(1);
-            await expect(action).toHaveAttribute('aria-label', /.+/);
-        }
-        await original.getByRole('button', { name: `Pin ${title}`, exact: true }).click();
-        await original.getByRole('button', { name: `Duplicate ${title}`, exact: true }).click();
-        await expect(dialog).toHaveAccessibleName('New idea');
-        await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(title);
-        await expect(dialog.getByRole('textbox', { name: 'Details', exact: true })).toHaveValue(body);
-        await expect(dialog.locator('input[name="tags"]')).toHaveValue('copy, example');
-        await expect(dialog.getByRole('button', { name: 'Solution: Ferry Tracker', exact: true })).toBeVisible();
-        await expect(dialog.getByRole('button', { name: 'Status: In progress', exact: true })).toBeVisible();
+        const dialog = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
+        await titleField(dialog).fill(title);
+        await detailsField(dialog).fill(body);
+        await addTags(dialog, 'copy', 'example');
+        await chooseOption(dialog, 'Solution', 'Ferry Tracker');
+        await chooseOption(dialog, 'Status', 'In progress');
+        await saveEntry(page);
 
-        await expect(dialog.getByRole('button', { name: 'Delete idea' })).toHaveCount(0);
-        await closeDialog(dialog);
-        await expect(page.getByRole('article', { name: title, exact: true })).toHaveCount(1);
-        await original.getByRole('button', { name: `Duplicate ${title}`, exact: true }).click();
-        await dialog.getByLabel('Title', { exact: true }).fill(`Copied ${theme}`);
-        await dialog.getByRole('button', { name: 'Save idea', exact: true }).click();
-        const copy = page.getByRole('article', { name: `Copied ${theme}`, exact: true });
-        await expect(copy).toBeVisible();
-        await expect(copy.getByRole('button', { name: `Pin Copied ${theme}`, exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
-        await expect(original.getByRole('button', { name: `Unpin ${title}`, exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
+        await openEntry(page, title);
+        await reader(page).getByRole('button', { name: 'Pin', exact: true }).click();
+        await expect(reader(page).getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
+        await readerAction(page, 'Duplicate');
+        const draft = entryDialog(page, 'New solution');
+        await expect(draft).toBeVisible();
+        await expect(titleField(draft)).toHaveValue(title);
+        await expect(detailsField(draft)).toHaveValue(body);
+        await expect(draft.getByRole('button', { name: 'Remove tag copy', exact: true })).toBeVisible();
+        await expect(draft.getByRole('button', { name: 'Remove tag example', exact: true })).toBeVisible();
+        await expect(draft.getByRole('button', { name: 'Solution: Ferry Tracker', exact: true })).toBeVisible();
+        await expect(draft.getByRole('button', { name: 'Status: In progress', exact: true })).toBeVisible();
+        await expect(draft.getByRole('button', { name: /^Delete/ })).toHaveCount(0);
+        await closeDialog(draft);
+        await expect(reader(page).getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
+
+        await readerAction(page, 'Duplicate');
+        await expect(draft).toBeVisible();
+        await titleField(draft).fill(`Copied ${theme}`);
+        await saveEntry(page);
+        await backToList(page);
+        await openEntry(page, `Copied ${theme}`);
+        await expect(reader(page).getByRole('button', { name: 'Pin', exact: true })).toBeVisible();
+        await backToList(page);
+        await openEntry(page, title);
+        await expect(reader(page).getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
+
         await page.reload();
-        await expect(copy).toBeVisible();
-        await copy.getByRole('button', { name: 'Edit', exact: true }).click();
-        await expect(dialog.getByRole('textbox', { name: 'Details', exact: true })).toHaveValue(body);
-        await closeDialog(dialog);
-        await page.getByRole('button', { name: 'New idea', exact: true }).click();
-        await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('');
-        await closeDialog(dialog);
+        const copyEditor = await openEntryEditor(page, `Copied ${theme}`);
+        await expect(detailsField(copyEditor)).toHaveValue(body);
+        await closeDialog(copyEditor);
+        await backToList(page);
+        const fresh = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
+        await expect(titleField(fresh)).toHaveValue('');
+        await closeDialog(fresh);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     });
 }

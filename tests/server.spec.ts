@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from './fixtures';
+import { chooseSpace, expect, openEntryEditor, openNewEntry, saveEntry, test, titleField } from './fixtures';
 
 test('loads under the production CSP without violations in light and midnight', async ({ page }) => {
     const violations: string[] = [];
@@ -85,6 +85,8 @@ test('OneDrive runtime settings allow only the configured Microsoft endpoints an
 });
 
 test('reopens offline, keeps edits, and syncs them once on reconnect', async ({ page, context }) => {
+    await page.goto('/notes');
+    await chooseSpace(page, 'Home');
     await page.goto('/ideas');
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
@@ -92,23 +94,21 @@ test('reopens offline, keeps edits, and syncs them once on reconnect', async ({ 
 
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'The Workbench' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'New idea' }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Title', { exact: true }).fill('Offline thought');
-    await dialog.getByRole('button', { name: 'Save idea' }).click();
+    const dialog = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
+    await titleField(dialog).fill('Offline thought');
+    await saveEntry(page);
     await expect(page.locator('.local-badge')).toHaveText(/Offline, 1 change waiting/);
 
     let previous = 'Offline thought';
     for (const title of ['Offline thought v2', 'Offline thought v3']) {
-        const current = page.locator('.idea-card').filter({ has: page.getByRole('heading', { name: previous }) });
-        await current.getByRole('button', { name: 'Edit' }).click();
-        await dialog.getByLabel('Title', { exact: true }).fill(title);
-        await dialog.getByRole('button', { name: 'Save idea' }).click();
+        const editor = await openEntryEditor(page, previous);
+        await titleField(editor).fill(title);
+        await saveEntry(page);
         previous = title;
     }
-    await expect(page.getByRole('heading', { name: 'Offline thought v3' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Offline thought v3' })).toBeVisible();
 
     await context.setOffline(false);
     await expect(page.locator('.local-badge')).toHaveText('Synced', { timeout: 15_000 });

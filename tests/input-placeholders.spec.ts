@@ -1,21 +1,22 @@
-import { expect, test, closeDialog, openEditor } from './fixtures';
+import { chooseSpace, closeDialog, expect, openNewEntry, openView, tagsField, test, titleField } from './fixtures';
 
 test('only search fields and the editor title show placeholders', async ({ page }) => {
-    for (const [path, buttons] of [
-        ['/ideas', ['New idea']],
-        ['/tasks', ['New task']],
-        ['/notes', ['New note', 'Global note']],
+    await page.goto('/notes');
+    for (const [space, view] of [
+        ['Home', 'Pinned'],
+        ['Work', 'Tasks'],
+        ['Work', 'Daily Notes'],
+        ['Work', 'Global'],
     ] as const) {
-        await page.goto(path);
+        await chooseSpace(page, space);
+        await openView(page, view);
         await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', /Search/);
-        for (const name of buttons) {
-            await openEditor(page, name);
-            const dialog = page.getByRole('dialog');
-            await expect(dialog).toBeVisible();
-            // The borderless title input is the one editor field that names itself with a placeholder.
-            await expect(dialog.locator('input[placeholder], textarea[placeholder]')).toHaveCount(1);
-            await expect(dialog.getByLabel('Title', { exact: true })).toHaveAttribute('placeholder', 'Title');
-            await closeDialog(dialog);
-        }
+        const dialog = await openNewEntry(page);
+        // The borderless title and the empty tag field name themselves with placeholders; nothing else does.
+        await expect(dialog.locator('input[placeholder], textarea[placeholder]')).toHaveCount(2);
+        await expect(titleField(dialog)).toHaveAttribute('placeholder', 'Untitled');
+        // Tasks hide the Tags field (EntryDialog.tsx:806), so only notes and solutions show its placeholder.
+        if (view !== 'Tasks') await expect(tagsField(dialog)).toHaveAttribute('placeholder', 'Add tags');
+        await closeDialog(dialog);
     }
 });
