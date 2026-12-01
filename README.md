@@ -292,6 +292,9 @@ also keeps a copy for offline capture. An idea linked to a solution that later l
 
 Every idea has a priority: High, Medium or Low. New ideas start at High, and ideas created before priority existed are
 High. Ideas are listed pinned first, then Open, In progress, Done and N/A, then High, Medium and Low, then newest first.
+The solution reader's ellipsis menu contains Pin/Unpin, Archive/Restore and the other entry actions.
+Archiving a linked solution entry sets its status to Done; restoring it sets the status to Open.
+Unlinked entries keep N/A status.
 An edit sent by an older client that does not know about priority keeps the idea's stored priority.
 
 The settings button beside the solution filter opens Manage solutions. Unchecking a solution hides it from the filter

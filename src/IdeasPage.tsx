@@ -653,7 +653,7 @@ export function IdeasPage({
               });
     };
 
-    const updateIdea = (target: Idea, update: Partial<Pick<Idea, 'pinned' | 'archived' | 'body'>>) => {
+    const updateIdea = (target: Idea, update: Partial<Pick<Idea, 'pinned' | 'archived' | 'body' | 'status'>>) => {
         const current = ideas.find((idea) => idea.id === target.id);
         if (current) sync.update({ ...current, ...update, updatedAt: new Date().toISOString() });
     };
@@ -790,7 +790,15 @@ export function IdeasPage({
                                         }}
                                         onCreateTask={onCreateTask}
                                         onTogglePin={(target) => updateIdea(target, { pinned: !target.pinned })}
-                                        onToggleArchive={(target) => updateIdea(target, { archived: !target.archived })}
+                                        onToggleArchive={(target) =>
+                                            updateIdea(target, {
+                                                archived: !target.archived,
+                                                status: statusForSolution(
+                                                    target.solution,
+                                                    target.archived ? 'open' : 'done'
+                                                ),
+                                            })
+                                        }
                                         onSelectTag={(tag) => {
                                             setSelectedTag(tag);
                                             chooseView('all');

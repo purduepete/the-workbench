@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { ServerTask } from '../shared/tasks';
 import { commentLimits } from '../shared/contracts';
+import { statusForSolution } from '../shared/status';
 import type { Solution } from '../shared/contracts';
 import type { NoteComment } from './commentsSync';
 import { commentaryId, sectionKey, sectionKeys, WHOLE_NOTE } from './commentary';
@@ -990,7 +991,7 @@ export function WorkbenchShell({
                   archived: false,
               });
     };
-    const updateIdea = (idea: Idea, update: Partial<Pick<Idea, 'pinned' | 'archived' | 'body'>>) =>
+    const updateIdea = (idea: Idea, update: Partial<Pick<Idea, 'pinned' | 'archived' | 'body' | 'status'>>) =>
         sync.update({ ...idea, ...update, updatedAt: new Date().toISOString() });
     const editingKey = (target: EntryTarget) =>
         target.mode === 'new'
@@ -1669,20 +1670,6 @@ export function WorkbenchShell({
                             >
                                 <Pencil size={15} />
                             </button>
-                            {selected.type === 'idea' && (
-                                <>
-                                    <button
-                                        className="wb-icon-button"
-                                        type="button"
-                                        aria-label={selected.value.pinned ? 'Unpin' : 'Pin'}
-                                        data-tooltip={selected.value.pinned ? 'Unpin' : 'Pin'}
-                                        data-tooltip-pos="bottom"
-                                        onClick={() => updateIdea(selected.value, { pinned: !selected.value.pinned })}
-                                    >
-                                        {selected.value.pinned ? <PinOff size={15} /> : <Pin size={15} />}
-                                    </button>
-                                </>
-                            )}
                             <div
                                 className="wb-reader-menu"
                                 onBlur={(event) => {
@@ -1722,8 +1709,22 @@ export function WorkbenchShell({
                                                 <button
                                                     type="button"
                                                     onClick={() => {
+                                                        updateIdea(selected.value, { pinned: !selected.value.pinned });
+                                                        setReaderMenuOpen(false);
+                                                    }}
+                                                >
+                                                    {selected.value.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                                                    {selected.value.pinned ? 'Unpin' : 'Pin'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
                                                         updateIdea(selected.value, {
                                                             archived: !selected.value.archived,
+                                                            status: statusForSolution(
+                                                                selected.value.solution,
+                                                                selected.value.archived ? 'open' : 'done'
+                                                            ),
                                                         });
                                                         setReaderMenuOpen(false);
                                                     }}
