@@ -54,6 +54,15 @@ They use 30px targets on desktop and 40px on touch screens. Chips and other smal
 On phones, the editor body fills the available screen height; properties follow below in Edit and are hidden in Preview.
 Uploaded images open in an in-app modal, fit the viewport and never exceed their original dimensions.
 
+Installed iPhone and iPad apps (iOS/iPadOS 26) show no blur over the top bar because of two parts of `index.html`.
+Keep both when editing the page head or shell:
+
+- The viewport has no `viewport-fit=cover`, and `apple-mobile-web-app-status-bar-style` is `default`.
+- An empty `.pwa-status-bar-surface` is the first child of `<body>`. It is 11px high, fixed to the top, clipped to
+  text and shown only in standalone WebKit. iOS samples it as a solid top edge instead of blurring.
+
+This fix was confirmed on a physical iPhone and iPad on 12/1/2026. Browser emulation cannot show the blur.
+
 Manage solutions saves checkbox changes immediately and closes with the X.
 The borderless header Refresh and Theme buttons change fill and text color only while active.
 Refresh stays active until ideas, notes, tasks and solutions finish refreshing, including after a failed request.
