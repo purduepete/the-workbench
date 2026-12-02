@@ -93,6 +93,158 @@ test('same-day note order syncs to another browser and title opens the editor', 
     }
 });
 
+test('Everything orders the same date by type before update time', async ({ page }) => {
+    await gotoNotes(page);
+    const date = localDateKey();
+    const localTime = (hour: number) => {
+        const time = new Date();
+        time.setHours(hour, 0, 0, 0);
+        return time.toISOString();
+    };
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const titles = [`Note ${suffix}`, `Task ${suffix}`, `Solution ${suffix}`];
+    const changes = [
+        {
+            path: '/api/journal/mutations',
+            data: {
+                kind: 'save',
+                mutationId: crypto.randomUUID(),
+                id: crypto.randomUUID(),
+                entryDate: date,
+                baseVersion: 0,
+                title: titles[0],
+                body: 'Note body',
+                tags: [],
+                category: 'home',
+                updatedAt: localTime(8),
+                editedLabel: '01/01/2026 08:00',
+            },
+        },
+        {
+            path: '/api/tasks/mutations',
+            data: {
+                kind: 'save',
+                mutationId: crypto.randomUUID(),
+                id: crypto.randomUUID(),
+                taskDate: date,
+                category: 'home',
+                title: titles[1],
+                body: '',
+                updatedAt: localTime(12),
+            },
+        },
+        {
+            path: '/api/mutations',
+            data: {
+                kind: 'create',
+                mutationId: crypto.randomUUID(),
+                id: crypto.randomUUID(),
+                createdAt: localTime(20),
+                fields: {
+                    title: titles[2],
+                    body: '',
+                    tags: [],
+                    pinned: false,
+                    archived: false,
+                    solution: null,
+                    status: 'open',
+                    updatedAt: localTime(20),
+                },
+            },
+        },
+    ];
+    for (const change of changes) {
+        const response = await page.request.post(change.path, {
+            headers: { Origin: new URL(page.url()).origin },
+            data: change.data,
+        });
+        expect(response.ok()).toBe(true);
+    }
+    await page.reload();
+    await chooseSpace(page, 'Home');
+    await openView(page, 'Everything');
+    await expect
+        .poll(() =>
+            page
+                .locator('.wb-list-edit-title')
+                .evaluateAll(
+                    (buttons, names) =>
+                        buttons.map((button) => button.textContent).filter((text) => names.includes(text ?? '')),
+                    titles
+                )
+        )
+        .toEqual(titles);
+    for (const change of changes) {
+        const data =
+            change.path === '/api/journal/mutations'
+                ? {
+                      kind: 'delete',
+                      mutationId: crypto.randomUUID(),
+                      id: change.data.id,
+                      entryDate: date,
+                      baseVersion: 1,
+                  }
+                : change.path === '/api/tasks/mutations'
+                  ? { kind: 'delete', mutationId: crypto.randomUUID(), id: change.data.id, taskDate: date }
+                  : { kind: 'delete', mutationId: crypto.randomUUID(), id: change.data.id };
+        const response = await page.request.post(change.path, {
+            headers: { Origin: new URL(page.url()).origin },
+            data,
+        });
+        expect(response.ok()).toBe(true);
+    }
+});
+
+test('month sections stay open independently while weeks remain an accordion', async ({ page }) => {
+    await gotoNotes(page);
+    const now = new Date();
+    const dates = [localDateKey(now), localDateKey(new Date(now.getFullYear(), now.getMonth() - 1, 15, 12))];
+    const ids = dates.map(() => crypto.randomUUID());
+    for (const [index, date] of dates.entries()) {
+        const response = await page.request.post('/api/journal/mutations', {
+            headers: { Origin: new URL(page.url()).origin },
+            data: {
+                kind: 'save',
+                mutationId: crypto.randomUUID(),
+                id: ids[index],
+                entryDate: date,
+                baseVersion: 0,
+                title: `Month ${date}`,
+                body: 'Month note',
+                tags: [],
+                category: 'home',
+                updatedAt: new Date().toISOString(),
+                editedLabel: '01/01/2026 12:00',
+            },
+        });
+        expect(response.ok()).toBe(true);
+    }
+    await page.reload();
+    await chooseSpace(page, 'Home');
+    await openView(page, 'Daily Notes');
+    const current = page.getByRole('button', { name: /^This month(\s|$)/ });
+    const previous = page.getByRole('button', { name: /^Last month(\s|$)/ });
+    if ((await current.getAttribute('aria-expanded')) !== 'true') await current.click();
+    if ((await previous.getAttribute('aria-expanded')) !== 'true') await previous.click();
+    await expect(current).toHaveAttribute('aria-expanded', 'true');
+    await expect(previous).toHaveAttribute('aria-expanded', 'true');
+    const currentWeek = current.locator('..').locator('.wb-week-header').first();
+    const previousWeek = previous.locator('..').locator('.wb-week-header').first();
+    if ((await currentWeek.getAttribute('aria-expanded')) !== 'true') await currentWeek.click();
+    if ((await previousWeek.getAttribute('aria-expanded')) !== 'true') await previousWeek.click();
+    await expect(currentWeek).toHaveAttribute('aria-expanded', 'false');
+    await expect(previousWeek).toHaveAttribute('aria-expanded', 'true');
+    await expect(current).toHaveAttribute('aria-expanded', 'true');
+    await expect(previous).toHaveAttribute('aria-expanded', 'true');
+    for (const [index, entryDate] of dates.entries()) {
+        const response = await page.request.post('/api/journal/mutations', {
+            headers: { Origin: new URL(page.url()).origin },
+            data: { kind: 'delete', mutationId: crypto.randomUUID(), id: ids[index], entryDate, baseVersion: 1 },
+        });
+        expect(response.ok()).toBe(true);
+    }
+});
+
 async function expectMarkerPainted(item: Locator) {
     await item.scrollIntoViewIfNeeded();
     const box = await item.boundingBox();

@@ -9,6 +9,8 @@ Reduced motion removes the entrance animation.
 
 The Workbench keeps ideas with tags, pins, search and archive alongside date-grouped notes and Home/Work tasks.
 Everything includes tasks in the current space, using the Tasks view's completed-task filter.
+On the same date, Everything lists daily notes first, then tasks, then solution entries.
+Month sections open independently; opening a week closes the previously open week.
 Click an item's title in the list to open its editor; click elsewhere on its row to open the reader.
 Drag the handle beside a dated note to reorder notes on the same day and in the same Home or Work space.
 The order syncs across devices; clear search and tag filters before reordering.

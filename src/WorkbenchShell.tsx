@@ -92,6 +92,7 @@ type EntrySelected =
     { type: 'daily'; value: JournalEntry } | { type: 'global'; value: GlobalNote } | { type: 'idea'; value: Idea };
 type Selected = EntrySelected | { type: 'task'; value: ServerTask };
 type ListItem = Selected & { date: string; title: string; body: string; tags: string[]; group: string };
+const ITEM_TYPE_ORDER: Record<Selected['type'], number> = { daily: 0, task: 1, idea: 2, global: 3 };
 
 function SortableNoteRow({
     item,
@@ -935,6 +936,7 @@ export function WorkbenchShell({
                     b.group.localeCompare(a.group) ||
                     (a.type === 'global' ? 0 : 1) - (b.type === 'global' ? 0 : 1) ||
                     b.date.localeCompare(a.date) ||
+                    (view === 'everything' ? ITEM_TYPE_ORDER[a.type] - ITEM_TYPE_ORDER[b.type] : 0) ||
                     b.value.updatedAt.localeCompare(a.value.updatedAt)
             );
         const dates = new Set(sorted.filter((item) => item.type === 'daily').map((item) => item.date));
@@ -1623,7 +1625,9 @@ export function WorkbenchShell({
                                               : weekLabel(isWeek ? group.slice(13) : group);
                                     const siblings = isWeek
                                         ? weekGroups
-                                        : groups.filter(([key]) => !key.startsWith('week:'));
+                                        : view === 'archive'
+                                          ? groups.filter(([key]) => !key.startsWith('week:'))
+                                          : [];
                                     return (
                                         <section
                                             key={group}
@@ -1649,14 +1653,6 @@ export function WorkbenchShell({
                                                                   ...Object.fromEntries(
                                                                       siblings.map(([key]) => [key, false])
                                                                   ),
-                                                                  ...(!isWeek && view !== 'archive'
-                                                                      ? Object.fromEntries(
-                                                                            months.map((month) => [
-                                                                                `month:${month}`,
-                                                                                false,
-                                                                            ])
-                                                                        )
-                                                                      : {}),
                                                                   [group]: true,
                                                               }
                                                     )
@@ -1847,21 +1843,10 @@ export function WorkbenchShell({
                                                         className="wb-group-header wb-month-header"
                                                         aria-expanded={expanded}
                                                         onClick={() =>
-                                                            setGroupOverrides((current) =>
-                                                                expanded
-                                                                    ? { ...current, [key]: false }
-                                                                    : {
-                                                                          ...current,
-                                                                          evergreen: false,
-                                                                          ...Object.fromEntries(
-                                                                              months.map((value) => [
-                                                                                  `month:${value}`,
-                                                                                  false,
-                                                                              ])
-                                                                          ),
-                                                                          [key]: true,
-                                                                      }
-                                                            )
+                                                            setGroupOverrides((current) => ({
+                                                                ...current,
+                                                                [key]: !expanded,
+                                                            }))
                                                         }
                                                     >
                                                         <span className="wb-group-label">
@@ -2740,15 +2725,10 @@ function TaskList({
                             className="wb-group-header wb-month-header"
                             aria-expanded={expanded}
                             onClick={() =>
-                                setGroupOverrides((current) =>
-                                    expanded
-                                        ? { ...current, [monthKey]: false }
-                                        : {
-                                              ...current,
-                                              ...Object.fromEntries(months.map((value) => [`month:${value}`, false])),
-                                              [monthKey]: true,
-                                          }
-                                )
+                                setGroupOverrides((current) => ({
+                                    ...current,
+                                    [monthKey]: !expanded,
+                                }))
                             }
                         >
                             <span className="wb-group-label">
