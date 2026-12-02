@@ -34,7 +34,8 @@ async function startNew(page: Page, view: View, space?: Space) {
     return openNewEntry(page, { view });
 }
 /** A list row by its title. The reader's commentary toggle repeats the title, so the search stays inside the list. */
-const row = (page: Page, title: string) => page.locator('.wb-list').getByRole('button', { name: title });
+const row = (page: Page, title: string) =>
+    page.locator('.wb-list-row').filter({ has: page.getByRole('button', { name: `Edit ${title}`, exact: true }) });
 
 let child: ChildProcess;
 let exited: Promise<unknown>;
@@ -76,7 +77,7 @@ test('global notes show under Everything and Global in both spaces and stay glob
     }
     await openView(page, 'Everything');
     await expect(
-        page.getByRole('region', { name: 'Global & Pinned' }).getByRole('button', { name: 'Reference list' })
+        page.getByRole('region', { name: 'Global & Pinned' }).getByRole('button', { name: 'Edit Reference list' })
     ).toBeVisible();
     await openView(page, 'Daily Notes');
     await expect(note).toHaveCount(0);

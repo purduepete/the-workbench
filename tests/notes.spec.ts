@@ -23,6 +23,76 @@ async function gotoNotes(page: Page) {
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 }
 
+test('same-day note order syncs to another browser and title opens the editor', async ({ page, browser }) => {
+    await page.goto('/notes');
+    await chooseSpace(page, 'Work');
+    const date = localDateKey();
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const ids: string[] = [crypto.randomUUID(), crypto.randomUUID()];
+    const titles = [`Order first ${suffix}`, `Order second ${suffix}`];
+    for (const [index, id] of ids.entries()) {
+        const response = await page.request.post('/api/journal/mutations', {
+            headers: { Origin: new URL(page.url()).origin },
+            data: {
+                kind: 'save',
+                mutationId: crypto.randomUUID(),
+                id,
+                entryDate: date,
+                baseVersion: 0,
+                title: titles[index],
+                body: titles[index],
+                tags: [],
+                category: 'work',
+                updatedAt: `2090-01-01T00:00:0${index}.000Z`,
+                editedLabel: '01/01/2090 00:00',
+            },
+        });
+        expect(response.ok()).toBe(true);
+    }
+    await page.reload();
+    const handle = page.getByRole('button', { name: `Move ${titles[1]}`, exact: true });
+    await handle.focus();
+    await page.keyboard.press('Space');
+    await expect(handle).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('status').filter({ hasText: ids[0] })).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect
+        .poll(async () => {
+            const data = (await (await page.request.get('/api/journal/orders')).json()) as {
+                orders: { entryDate: string; category: string; orderedIds: string[] }[];
+            };
+            const order = data.orders.find((item) => item.entryDate === date && item.category === 'work');
+            return order?.orderedIds.filter((id) => ids.includes(id));
+        })
+        .toEqual(ids);
+
+    const other = await browser.newContext();
+    try {
+        const secondPage = await other.newPage();
+        await secondPage.goto(page.url());
+        await chooseSpace(secondPage, 'Work');
+        await expect
+            .poll(() =>
+                secondPage
+                    .locator('.wb-list-edit-title')
+                    .evaluateAll(
+                        (buttons, names) =>
+                            buttons.map((button) => button.textContent).filter((text) => names.includes(text ?? '')),
+                        titles
+                    )
+            )
+            .toEqual(titles);
+        const title = secondPage.getByRole('button', { name: `Edit ${titles[0]}`, exact: true });
+        await title.hover();
+        await expect(title).toHaveCSS('text-decoration-line', 'none');
+        await title.click();
+        await expect(titleField(entryDialog(secondPage, 'Edit note'))).toHaveValue(titles[0]);
+    } finally {
+        await other.close();
+    }
+});
+
 async function expectMarkerPainted(item: Locator) {
     await item.scrollIntoViewIfNeeded();
     const box = await item.boundingBox();
@@ -184,12 +254,12 @@ for (const theme of ['midnight', 'light']) {
         await detailsField(dialog).fill(body);
         await addTags(dialog, 'health', 'Family');
         await saveEntry(page);
-        await expect(page.getByRole('button', { name: body })).toBeVisible();
+        await expect(page.getByRole('button', { name: `Edit ${body}`, exact: true })).toBeVisible();
         await expect(page.locator('section.wb-week-group').first()).toBeVisible();
         await expect(page.locator('.local-badge')).toHaveText('Synced');
 
         await page.reload();
-        await expect(page.getByRole('button', { name: body })).toBeVisible();
+        await expect(page.getByRole('button', { name: `Edit ${body}`, exact: true })).toBeVisible();
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow).toBeLessThanOrEqual(0);
     });

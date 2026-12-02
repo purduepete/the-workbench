@@ -198,6 +198,26 @@ export interface JournalMutationResponse extends JournalReceipt {
     entry: ServerJournalEntry | null;
 }
 
+export const journalDayOrderSchema = z
+    .object({
+        entryDate: entryDateSchema,
+        category: z.enum(['home', 'work']),
+        orderedIds: z
+            .array(z.uuid())
+            .max(10_000)
+            .refine((ids) => new Set(ids).size === ids.length, 'Note ids must be unique.'),
+    })
+    .strict();
+
+export const journalOrderMutationSchema = journalDayOrderSchema.extend({ mutationId: z.uuid() }).strict();
+export const journalOrderResponseSchema = z
+    .object({ outcome: z.enum(['reordered', 'kept']), order: journalDayOrderSchema })
+    .strict();
+
+export type JournalOrderMutation = z.infer<typeof journalOrderMutationSchema>;
+export type JournalDayOrder = z.infer<typeof journalDayOrderSchema>;
+export type JournalOrderResponse = z.infer<typeof journalOrderResponseSchema>;
+
 export const globalNoteLimits = {
     title: limits.title,
     body: journalLimits.body,

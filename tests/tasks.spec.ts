@@ -46,7 +46,7 @@ const searchTasks = (page: Page) => page.getByRole('searchbox', { name: 'Search 
 const doneToggle = (page: Page) =>
     page.locator('.wb-topbar-right').getByRole('button', { name: /^(Show|Hide) (\d+ )?done$/ });
 async function openTask(page: Page, title: string) {
-    await taskRow(page, title).locator('.wb-task-content').click();
+    await taskRow(page, title).locator('.wb-task-select').press('Enter');
     await expect(reader(page)).toBeVisible();
 }
 async function editTask(page: Page, title: string): Promise<Locator> {
@@ -78,6 +78,17 @@ test.beforeEach(async ({ request }) => {
         });
         expect(deleted.ok()).toBe(true);
     }
+});
+
+test('a task title opens its editor while the row still opens the reader', async ({ page }) => {
+    await page.goto('/tasks');
+    await add(page, 'Editable task title');
+    await page.getByRole('button', { name: 'Edit Editable task title', exact: true }).click();
+    const dialog = entryDialog(page, 'Edit task');
+    await expect(titleField(dialog)).toHaveValue('Editable task title');
+    await closeDialog(dialog);
+    await openTask(page, 'Editable task title');
+    await expect(reader(page).getByRole('heading', { name: 'Editable task title', exact: true })).toBeVisible();
 });
 
 test('moves selected steps from an edited undated task into a new dated task', async ({ page, request }) => {

@@ -101,7 +101,10 @@ test('task details stay readable in the reader after editing on a phone', async 
     await detailsField(dialog).fill(body);
     await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(dialog).toBeHidden();
-    await page.locator('.wb-task-content', { hasText: 'Phone task' }).tap();
+    const taskSelect = page.getByRole('button', { name: 'View Phone task', exact: true });
+    const taskSelectBox = await taskSelect.boundingBox();
+    if (!taskSelectBox) throw new Error('Task selection area is not visible.');
+    await taskSelect.tap({ position: { x: taskSelectBox.width - 2, y: taskSelectBox.height / 2 } });
     const entry = reader(page);
     await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
     await entry.getByRole('button', { name: 'Edit', exact: true }).tap();
@@ -121,7 +124,10 @@ test('solution details stay readable in the reader after editing on a phone', as
     await detailsField(dialog).fill(body);
     await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(dialog).toBeHidden();
-    await page.locator('.wb-list').getByRole('button', { name: 'Phone idea' }).tap();
+    const select = page.getByRole('button', { name: 'View Phone idea', exact: true });
+    const box = await select.boundingBox();
+    if (!box) throw new Error('Entry selection area is not visible.');
+    await select.tap({ position: { x: box.width - 2, y: box.height / 2 } });
     const entry = reader(page);
     await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
     await entry.getByRole('button', { name: 'Edit', exact: true }).tap();

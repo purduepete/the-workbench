@@ -48,7 +48,7 @@ for (const theme of ['midnight', 'light']) {
         const saved = page.waitForResponse('**/api/mutations');
         await saveEntry(page);
         expect((await (await saved).json()).idea).toMatchObject({ title, solution: null, status: 'n/a' });
-        await expect(page.getByRole('button', { name: title })).toBeVisible();
+        await expect(page.getByRole('button', { name: `Edit ${title}`, exact: true })).toBeVisible();
         await openEntry(page, title);
         await expect(reader(page).locator('.wb-task-field', { hasText: 'Status' })).toContainText('N/A');
 
@@ -104,7 +104,9 @@ test('links a solution with the keyboard, filters by it, and reads it from the A
     await saveEntry(page);
     await saved;
 
-    const row = page.getByRole('button', { name: 'Tide-aware arrival alerts' });
+    const row = page.locator('.wb-list-row').filter({
+        has: page.getByRole('button', { name: 'Edit Tide-aware arrival alerts', exact: true }),
+    });
     await expect(row.locator('.pill-meta.idea')).toHaveText('Ferry Tracker');
     await openEntry(page, 'Tide-aware arrival alerts');
     await expect(reader(page).locator('.wb-task-field', { hasText: 'Status' })).toContainText('In progress');
@@ -119,8 +121,8 @@ test('links a solution with the keyboard, filters by it, and reads it from the A
     await saveEntry(page);
 
     await openView(page, 'Unassigned');
-    await expect(page.getByRole('button', { name: 'Unlinked shower thought' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Tide-aware arrival alerts' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Edit Unlinked shower thought', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Tide-aware arrival alerts', exact: true })).toBeHidden();
 
     await openView(page, 'Ferry Tracker');
     await expect(page.locator('.wb-view-title')).toHaveText('Ferry Tracker');
@@ -128,8 +130,8 @@ test('links a solution with the keyboard, filters by it, and reads it from the A
         'aria-current',
         'page'
     );
-    await expect(page.getByRole('button', { name: 'Tide-aware arrival alerts' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Unlinked shower thought' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Edit Tide-aware arrival alerts', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Unlinked shower thought', exact: true })).toBeHidden();
 
     // A new solution started while filtered defaults to that solution.
     const fromFerry = await openNewEntry(page);

@@ -10,12 +10,16 @@ const url = process.env.TEST_DATABASE_URL;
 if (url) {
     const target = new URL(url);
     if (
+        !['postgres:', 'postgresql:'].includes(target.protocol) ||
         !['localhost', '127.0.0.1'].includes(target.hostname) ||
+        target.port !== '55450' ||
         target.pathname !== '/the_workbench_test' ||
-        target.username !== 'workbench_test'
+        target.username !== 'workbench_test' ||
+        target.search !== '' ||
+        target.hash !== ''
     ) {
         throw new Error(
-            'PostgreSQL tests require the local disposable the_workbench_test database and workbench_test role.'
+            'PostgreSQL tests require the local disposable the_workbench_test database on port 55450 and workbench_test role, without connection overrides.'
         );
     }
 }
@@ -116,6 +120,7 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         await pool.query(
             await readFile(new URL('../deploy/postgresql/011_undated_tasks.sql', import.meta.url), 'utf8')
         );
+        await pool.query(await readFile(new URL('../deploy/postgresql/012_note_order.sql', import.meta.url), 'utf8'));
         store = new PostgresIdeasStore(pool);
     });
 
@@ -542,11 +547,11 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         expect((await store.listTasks()).some((task) => task.id === conflicting.id)).toBe(false);
     });
 
-    it('migrates to schema 10 and passes the readiness probe', async () => {
+    it('migrates to schema 11 and passes the readiness probe', async () => {
         const version = await pool.query(
             "SELECT version FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'"
         );
-        expect(version.rows[0].version).toBe(10);
+        expect(version.rows[0].version).toBe(11);
         expect((await store.listTasks()).find((task) => task.id === existingTaskId)).toMatchObject({
             taskDate: '2026-01-02',
             title: 'Existing task',
@@ -558,6 +563,41 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         );
         expect(receipt.rows[0]).toMatchObject({ has_previous: false, previous_task_date: null });
         await expect(store.ready()).resolves.toBeUndefined();
+    });
+
+    it('persists same-day note order, rejects stale ids and does not replay a retry', async () => {
+        const entryDate = '2026-11-25';
+        const ids = [randomUUID(), randomUUID()];
+        for (const id of ids) {
+            await store.applyJournal({ ...save(0, 'Note'), id, entryDate, title: 'Note', category: 'home' });
+        }
+        const first = {
+            mutationId: randomUUID(),
+            entryDate,
+            category: 'home' as const,
+            orderedIds: [...ids].reverse(),
+        };
+        expect(await store.applyJournalOrder(first)).toMatchObject({
+            outcome: 'reordered',
+            order: { orderedIds: [...ids].reverse() },
+        });
+        const second = { ...first, mutationId: randomUUID(), orderedIds: ids };
+        await store.applyJournalOrder(second);
+        expect(await store.applyJournalOrder(first)).toMatchObject({ order: { orderedIds: ids } });
+        expect(
+            await store.applyJournalOrder({ ...second, mutationId: randomUUID(), orderedIds: [randomUUID()] })
+        ).toMatchObject({ outcome: 'kept', order: { orderedIds: ids } });
+        expect(await store.listJournalOrders()).toContainEqual({ entryDate, category: 'home', orderedIds: ids });
+        const concurrent = { ...first, mutationId: randomUUID() };
+        expect(await Promise.all([store.applyJournalOrder(concurrent), store.applyJournalOrder(concurrent)])).toEqual([
+            { outcome: 'reordered', order: { entryDate, category: 'home', orderedIds: [...ids].reverse() } },
+            { outcome: 'reordered', order: { entryDate, category: 'home', orderedIds: [...ids].reverse() } },
+        ]);
+        const receipts = await pool.query(
+            'SELECT mutation_id FROM public.journal_order_mutations WHERE mutation_id = $1',
+            [concurrent.mutationId]
+        );
+        expect(receipts.rowCount).toBe(1);
     });
 
     it('claims an issue once, checks version and solution, and guards every change by claim and state', async () => {

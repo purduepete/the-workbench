@@ -4198,6 +4198,7 @@ div.markdown-task-text {
     gap: 6px;
 }
 .wb-list-row {
+    position: relative;
     width: 100%;
     min-height: 40px;
     padding-block: 8px;
@@ -4216,6 +4217,42 @@ div.markdown-task-text {
 }
 .wb-list-row[data-selected] {
     background: var(--active);
+}
+.wb-sortable-note {
+    position: relative;
+}
+.wb-sortable-note[data-dragging] {
+    z-index: 5;
+    background: var(--panel);
+}
+.wb-note-drag-handle {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    left: 20px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    padding: 0;
+    border: 0;
+    color: var(--quiet);
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+}
+.wb-note-drag-handle:hover {
+    color: var(--text);
+}
+.wb-note-drag-handle:focus-visible:not(.pointer-input *) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+@media (pointer: coarse) {
+    .wb-note-drag-handle {
+        left: 10px;
+        width: 40px;
+    }
 }
 .wb-cell-date {
     overflow: hidden;
@@ -4242,7 +4279,37 @@ div.markdown-task-text {
     font-size: 13.5px;
     font-weight: 550;
 }
-.wb-cell-title > span,
+.wb-list-select {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+.wb-list-select:focus-visible:not(.pointer-input *) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.wb-list-edit-title {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.wb-list-edit-title:focus-visible:not(.pointer-input *) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.wb-cell-title > button,
 .wb-cell-preview {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4618,6 +4685,21 @@ div.markdown-task-text {
     color: var(--muted);
     text-decoration: none;
 }
+:is(.wb-reader-task, .entry-dialog) .task-list-item[data-task-state='skipped'] > .markdown-task-text {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox:indeterminate {
+    border-color: var(--muted);
+    background: var(--muted);
+}
+:is(.wb-reader-task, .entry-dialog) .markdown-task-checkbox:indeterminate::after {
+    width: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--panel);
+    content: '';
+}
 .wb-task-status[data-status='completed'] {
     color: var(--success);
 }
@@ -4837,13 +4919,13 @@ div.markdown-task-text {
 .wb-task-row[data-completed] .wb-task-content {
     color: var(--quiet);
 }
-.wb-task-row[data-completed] .wb-task-content strong {
+.wb-task-row[data-completed] .wb-list-edit-title strong {
     text-decoration: line-through;
 }
 .wb-task-check {
     grid-column: 2;
     grid-row: 1;
-    z-index: 1;
+    z-index: 3;
     width: 18px;
     height: 18px;
     padding: 0;
@@ -4863,6 +4945,7 @@ div.markdown-task-text {
     border-color: var(--success);
 }
 .wb-task-content {
+    position: relative;
     grid-column: 2 / -1;
     grid-row: 1;
     min-width: 0;
@@ -4875,19 +4958,31 @@ div.markdown-task-text {
     color: inherit;
     background: transparent;
     text-align: left;
+}
+.wb-task-select {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
     cursor: pointer;
 }
-.wb-task-content:focus-visible:not(.pointer-input *) {
+.wb-task-select:focus-visible:not(.pointer-input *) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
-.wb-task-content strong {
+.wb-task-content .wb-list-edit-title {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 13.5px;
     font-weight: 550;
+}
+.wb-task-content .wb-list-edit-title strong {
+    font-weight: inherit;
 }
 .wb-task-steps {
     font-variant-numeric: tabular-nums;

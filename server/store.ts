@@ -11,6 +11,9 @@ import type {
     JournalMutation,
     JournalMutationResponse,
     JournalReceipt,
+    JournalDayOrder,
+    JournalOrderMutation,
+    JournalOrderResponse,
     Mutation,
     MutationReceipt,
     MutationResponse,
@@ -34,7 +37,7 @@ import {
 import type { CurrentEntry } from '../shared/journal.js';
 import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from '../shared/tasks.js';
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
 export interface IssueLinkRecord {
@@ -93,6 +96,8 @@ export interface IdeasStore {
     listJournal(): Promise<ServerJournalEntry[]>;
     /** Applies a journal change once, like `apply`. Throws JournalOverflowError when a merge would exceed the limit. */
     applyJournal(mutation: JournalMutation): Promise<JournalMutationResponse>;
+    listJournalOrders(): Promise<JournalDayOrder[]>;
+    applyJournalOrder(mutation: JournalOrderMutation): Promise<JournalOrderResponse>;
     listGlobalNotes(): Promise<ServerGlobalNote[]>;
     applyGlobalNote(mutation: GlobalNoteMutation): Promise<GlobalNoteMutationResponse>;
     /** Every daily-note comment, tombstones included, oldest first. */
@@ -243,6 +248,14 @@ export class MemoryIdeasStore implements IdeasStore {
     private readonly disabledSolutions = new Set<string>();
     private readonly journal = new Map<string, ServerJournalEntry>();
     private readonly journalReceipts = new Map<string, JournalReceipt>();
+    private readonly journalOrders = new Map<string, JournalDayOrder>();
+    private readonly journalOrderReceipts = new Map<
+        string,
+        Pick<JournalOrderResponse, 'outcome'> & {
+            entryDate: string;
+            category: 'home' | 'work';
+        }
+    >();
     private readonly globalNotes = new Map<string, ServerGlobalNote>();
     private readonly globalNoteReceipts = new Map<string, GlobalNoteReceipt>();
     private readonly tasks = new Map<string, ServerTask>();
@@ -458,6 +471,43 @@ export class MemoryIdeasStore implements IdeasStore {
     async listJournal(): Promise<ServerJournalEntry[]> {
         this.check();
         return [...this.journal.values()].map(copyEntry).sort(compareJournal);
+    }
+
+    async listJournalOrders(): Promise<JournalDayOrder[]> {
+        this.check();
+        return [...this.journalOrders.values()].map((order) => ({ ...order, orderedIds: [...order.orderedIds] }));
+    }
+
+    async applyJournalOrder(mutation: JournalOrderMutation): Promise<JournalOrderResponse> {
+        this.check();
+        let receipt = this.journalOrderReceipts.get(mutation.mutationId);
+        if (!receipt) {
+            const valid = new Set(
+                [...this.journal.values()]
+                    .filter(
+                        (entry) =>
+                            !entry.deleted &&
+                            entry.entryDate === mutation.entryDate &&
+                            (entry.category === 'work' ? 'work' : 'home') === mutation.category
+                    )
+                    .map((entry) => entry.id)
+            );
+            const outcome = mutation.orderedIds.every((id) => valid.has(id)) ? 'reordered' : 'kept';
+            receipt = { outcome, entryDate: mutation.entryDate, category: mutation.category };
+            this.journalOrderReceipts.set(mutation.mutationId, receipt);
+            if (outcome === 'reordered')
+                this.journalOrders.set(`${mutation.entryDate}:${mutation.category}`, {
+                    entryDate: mutation.entryDate,
+                    category: mutation.category,
+                    orderedIds: [...mutation.orderedIds],
+                });
+        }
+        const order = this.journalOrders.get(`${receipt.entryDate}:${receipt.category}`) ?? {
+            entryDate: receipt.entryDate,
+            category: receipt.category,
+            orderedIds: [],
+        };
+        return { outcome: receipt.outcome, order: { ...order, orderedIds: [...order.orderedIds] } };
     }
 
     async applyJournal(mutation: JournalMutation): Promise<JournalMutationResponse> {
@@ -1060,6 +1110,10 @@ export class PostgresIdeasStore implements IdeasStore {
         await this.pool.query('SELECT solution_id FROM public.disabled_solutions LIMIT 1');
         await this.pool.query('SELECT id, entry_date, category, title FROM public.journal_entries LIMIT 1');
         await this.pool.query('SELECT mutation_id, category, note_id FROM public.journal_mutations LIMIT 1');
+        await this.pool.query('SELECT entry_date, category, ordered_ids FROM public.journal_day_orders LIMIT 1');
+        await this.pool.query(
+            'SELECT mutation_id, entry_date, category, outcome FROM public.journal_order_mutations LIMIT 1'
+        );
         await this.pool.query('SELECT id FROM public.global_notes LIMIT 1');
         await this.pool.query('SELECT mutation_id FROM public.global_note_mutations LIMIT 1');
         await this.pool.query('SELECT id, note_id FROM public.journal_comments LIMIT 1');
@@ -1076,6 +1130,74 @@ export class PostgresIdeasStore implements IdeasStore {
             `SELECT ${journalColumns} FROM public.journal_entries ORDER BY entry_date DESC, created_at, id`
         );
         return result.rows.map(toJournalEntry);
+    }
+
+    async listJournalOrders(): Promise<JournalDayOrder[]> {
+        const result = await this.pool.query<JournalDayOrder>(
+            `SELECT entry_date::text AS "entryDate", category, ordered_ids AS "orderedIds"
+             FROM public.journal_day_orders`
+        );
+        return result.rows;
+    }
+
+    async applyJournalOrder(mutation: JournalOrderMutation): Promise<JournalOrderResponse> {
+        const client = await this.pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+                `journal-order-mutation:${mutation.mutationId}`,
+            ]);
+            const prior = await client.query<{
+                entryDate: string;
+                category: 'home' | 'work';
+                outcome: JournalOrderResponse['outcome'];
+            }>(
+                `SELECT entry_date::text AS "entryDate", category, outcome
+                 FROM public.journal_order_mutations WHERE mutation_id = $1`,
+                [mutation.mutationId]
+            );
+            const entryDate = prior.rows[0]?.entryDate ?? mutation.entryDate;
+            const category = prior.rows[0]?.category ?? mutation.category;
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+                `journal-order:${entryDate}:${category}`,
+            ]);
+            let outcome = prior.rows[0]?.outcome;
+            if (!outcome) {
+                const valid = await client.query<{ id: string }>(
+                    `SELECT id FROM public.journal_entries
+                     WHERE entry_date = $1 AND NOT deleted
+                       AND (category = $2 OR ($2 = 'home' AND category = 'unclassified'))`,
+                    [entryDate, category]
+                );
+                const ids = new Set(valid.rows.map((row) => row.id));
+                outcome = mutation.orderedIds.every((id) => ids.has(id)) ? 'reordered' : 'kept';
+                if (outcome === 'reordered') {
+                    await client.query(
+                        `INSERT INTO public.journal_day_orders (entry_date, category, ordered_ids)
+                         VALUES ($1, $2, $3::uuid[])
+                         ON CONFLICT (entry_date, category) DO UPDATE SET ordered_ids = EXCLUDED.ordered_ids`,
+                        [entryDate, category, mutation.orderedIds]
+                    );
+                }
+                await client.query(
+                    `INSERT INTO public.journal_order_mutations (mutation_id, entry_date, category, outcome)
+                     VALUES ($1, $2, $3, $4)`,
+                    [mutation.mutationId, entryDate, category, outcome]
+                );
+            }
+            const result = await client.query<{ orderedIds: string[] }>(
+                `SELECT ordered_ids AS "orderedIds" FROM public.journal_day_orders
+                 WHERE entry_date = $1 AND category = $2`,
+                [entryDate, category]
+            );
+            await client.query('COMMIT');
+            return { outcome, order: { entryDate, category, orderedIds: result.rows[0]?.orderedIds ?? [] } };
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     async applyJournal(mutation: JournalMutation): Promise<JournalMutationResponse> {

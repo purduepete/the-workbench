@@ -99,11 +99,10 @@ export async function chooseOption(scope: Locator | Page, label: string, option:
  * with its title too, so it is excluded.
  */
 export async function openEntry(page: Page, title: string) {
-    await page
-        .locator('.wb-list')
-        .getByRole('button', { name: title })
-        .and(page.locator(':not(.wb-task-check)'))
-        .click();
+    const select = page.locator('.wb-list').getByRole('button', { name: `View ${title}`, exact: true });
+    const box = await select.boundingBox();
+    if (!box) throw new Error(`Entry ${title} is not visible.`);
+    await select.click({ position: { x: box.width - 2, y: box.height / 2 } });
     await expect(reader(page)).toBeVisible();
 }
 

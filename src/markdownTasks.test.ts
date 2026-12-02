@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { markdownTaskItems, setMarkdownTask, splitMarkdownTasks } from './markdownTasks';
+import {
+    countMarkdownTasks,
+    firstUncheckedMarkdownTask,
+    markdownTaskItems,
+    markdownTaskState,
+    setAllMarkdownTasks,
+    setMarkdownTask,
+    setMarkdownTaskState,
+    splitMarkdownTasks,
+} from './markdownTasks';
 
 describe('setMarkdownTask', () => {
     const body = [
@@ -20,6 +29,26 @@ describe('setMarkdownTask', () => {
             body.split('\n').filter((_line, index) => index !== 2)
         );
         expect(setMarkdownTask(body, offsetOf('- [x] Call'), false)?.split('\n')[3]).toBe('- [ ] Call Sam');
+    });
+
+    describe('skipped checklist steps', () => {
+        it('cycles a step without changing the others and excludes skipped steps from progress', () => {
+            const body = '- [ ] First\n- [ ] Second';
+            const complete = setMarkdownTaskState(body, 0, 'complete')!;
+            const skipped = setMarkdownTaskState(complete, 0, 'skipped')!;
+            expect(markdownTaskState(skipped, 0)).toBe('skipped');
+            expect(countMarkdownTasks(skipped)).toEqual({ checked: 0, total: 1 });
+            expect(firstUncheckedMarkdownTask(skipped)).toBe('Second');
+            expect(setAllMarkdownTasks(skipped, true)).toBe('- [ ] <!-- workbench:skipped --> First\n- [x] Second');
+            expect(setMarkdownTaskState(skipped, 0, 'open')).toBe(body);
+        });
+
+        it('handles nested and quoted skipped steps without counting them', () => {
+            const body = '> - [x] Parent\n>   - [ ] Child';
+            const skipped = setMarkdownTaskState(body, body.indexOf('Child'), 'skipped')!;
+            expect(countMarkdownTasks(skipped)).toEqual({ checked: 1, total: 1 });
+            expect(setMarkdownTaskState(skipped, skipped.indexOf('Child'), 'open')).toBe(body);
+        });
     });
 
     describe('splitMarkdownTasks', () => {

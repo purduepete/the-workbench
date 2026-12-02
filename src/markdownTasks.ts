@@ -5,6 +5,7 @@ import type { Root, RootContent } from 'mdast';
 
 // A task item's bullet, after any blockquote markers and indentation, followed by its [ ] or [x] box.
 const taskMarker = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[( |x|X)\]/;
+const skippedMarker = ' <!-- workbench:skipped -->';
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 
 export interface MarkdownTaskItem {
@@ -62,12 +63,42 @@ export function setMarkdownTask(body: string, offset: number, checked: boolean):
     return body.slice(0, box) + (checked ? 'x' : ' ') + body.slice(box + 1);
 }
 
+export type MarkdownTaskState = 'open' | 'complete' | 'skipped';
+
+export function markdownTaskState(body: string, offset: number): MarkdownTaskState | null {
+    if (offset < 0 || offset > body.length) return null;
+    const lineStart = body.lastIndexOf('\n', offset - 1) + 1;
+    const match = taskMarker.exec(body.slice(lineStart));
+    if (!match) return null;
+    if (body.startsWith(skippedMarker, lineStart + match[0].length)) return 'skipped';
+    return match[2].toLowerCase() === 'x' ? 'complete' : 'open';
+}
+
+export function setMarkdownTaskState(body: string, offset: number, state: MarkdownTaskState): string | null {
+    const lineStart = body.lastIndexOf('\n', offset - 1) + 1;
+    if (offset < 0 || offset > body.length) return null;
+    const match = taskMarker.exec(body.slice(lineStart));
+    if (!match) return null;
+    const end = lineStart + match[0].length;
+    const suffix = body.startsWith(skippedMarker, end) ? end + skippedMarker.length : end;
+    return (
+        body.slice(0, lineStart) +
+        match[1] +
+        (state === 'complete' ? '[x]' : '[ ]') +
+        (state === 'skipped' ? skippedMarker : '') +
+        body.slice(suffix)
+    );
+}
+
 export function countMarkdownTasks(body: string): { checked: number; total: number } {
     const counts = { checked: 0, total: 0 };
     const visit = (node: Root | RootContent) => {
         if (node.type === 'listItem' && typeof node.checked === 'boolean') {
-            counts.total += 1;
-            if (node.checked) counts.checked += 1;
+            const offset = node.position?.start.offset;
+            if (offset === undefined) throw new Error('Markdown checklist item has no source position.');
+            const state = markdownTaskState(body, offset);
+            if (state !== 'skipped') counts.total += 1;
+            if (state === 'complete') counts.checked += 1;
         }
         if ('children' in node) node.children.forEach(visit);
     };
@@ -79,7 +110,12 @@ export function firstUncheckedMarkdownTask(body: string): string {
     let result: string | undefined;
     const visit = (node: Root | RootContent) => {
         if (result !== undefined) return;
-        if (node.type === 'listItem' && node.checked === false) {
+        if (
+            node.type === 'listItem' &&
+            node.checked === false &&
+            node.position?.start.offset !== undefined &&
+            markdownTaskState(body, node.position.start.offset) !== 'skipped'
+        ) {
             const paragraph = node.children.find((child) => child.type === 'paragraph');
             const start = paragraph?.position?.start.offset;
             const end = paragraph?.position?.end.offset;
@@ -97,7 +133,7 @@ export function setAllMarkdownTasks(body: string, checked: boolean): string {
         if (node.type === 'listItem' && typeof node.checked === 'boolean' && node.checked !== checked) {
             const offset = node.position?.start.offset;
             if (offset === undefined) throw new Error('Markdown checklist item has no source position.');
-            offsets.push(offset);
+            if (markdownTaskState(body, offset) !== 'skipped') offsets.push(offset);
         }
         if ('children' in node) node.children.forEach(visit);
     };

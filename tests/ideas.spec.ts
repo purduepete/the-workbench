@@ -467,7 +467,7 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
         'false'
     );
     await page.getByRole('searchbox', { name: /^Search / }).fill('reading');
-    await expect(page.getByRole('button', { name: 'Sketch a reading nook' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Sketch a reading nook', exact: true })).toBeVisible();
     await page.getByRole('searchbox', { name: /^Search / }).fill('missing phrase');
     await expect(page.getByText('No entries match this search.')).toBeVisible();
     await page.getByRole('searchbox', { name: /^Search / }).fill('');
@@ -492,7 +492,7 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByLabel('Reader actions').getByRole('button', { name: 'Restore', exact: true }).click();
     await openView(page, 'Everything');
-    await expect(page.getByRole('button', { name: 'Reading nook plan' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Reading nook plan', exact: true })).toBeVisible();
 });
 
 test('switches themes and keeps the page inside a phone viewport', async ({ page }) => {

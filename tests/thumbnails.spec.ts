@@ -43,7 +43,7 @@ const editors: { name: string; view: View; space: Space; kind?: EntryKind; api: 
 /** Opens a list row by title. Task rows also have a "Complete <title>" check button, so tasks match by their content. */
 async function openRow(page: Page, title: string, task?: boolean) {
     if (!task) return openEntry(page, title);
-    await page.locator('.wb-task-content', { hasText: title }).click();
+    await page.getByRole('button', { name: `View ${title}`, exact: true }).press('Enter');
     await expect(reader(page)).toBeVisible();
 }
 

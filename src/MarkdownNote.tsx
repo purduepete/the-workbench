@@ -24,7 +24,7 @@ import { LocalImageThumbnail } from './LocalImageThumbnail';
 import { OneDriveThumbnail } from './OneDriveThumbnail';
 import { imageLinkMarkdown, oneDriveImageUrl } from './oneDriveLinks';
 import { localImageAccept, localImageFiles, localImageUrl, uploadImage } from './localImages';
-import { setMarkdownTask } from './markdownTasks';
+import { countMarkdownTasks, markdownTaskState, setMarkdownTaskState } from './markdownTasks';
 import { continueMarkdownList, indentMarkdown, markdownIndentDepth } from './markdownIndent';
 import { cleanPastedList, linkFromPaste } from './markdownPaste';
 
@@ -40,9 +40,11 @@ declare module 'mdast' {
     }
 }
 
-function textifyHtml(node: RootContent): RootContent {
-    if (node.type === 'html') return { type: 'text', value: node.value };
-    if ('children' in node) node.children = node.children.map((child) => textifyHtml(child));
+function textifyHtml(node: RootContent, inTask = false): RootContent {
+    if (node.type === 'html')
+        return { type: 'text', value: inTask && node.value === '<!-- workbench:skipped -->' ? '' : node.value };
+    const task = node.type === 'listItem' ? typeof node.checked === 'boolean' : inTask;
+    if ('children' in node) node.children = node.children.map((child) => textifyHtml(child, task));
     return node;
 }
 
@@ -190,12 +192,14 @@ function MarkdownListItem({
     className,
     body,
     onBodyChange,
+    cycleSkipped,
     children,
 }: {
     node?: HastLike;
     className?: string;
     body: string;
     onBodyChange?: (body: string, checklistComplete: boolean) => void;
+    cycleSkipped?: boolean;
     children?: ReactNode;
 }) {
     if (!className?.split(' ').includes('task-list-item')) return <li className={className}>{children}</li>;
@@ -211,28 +215,41 @@ function MarkdownListItem({
     const nested = rest.filter(isList);
     const offset = node?.position?.start.offset;
     const editable = Boolean(onBodyChange) && offset !== undefined;
+    const state = offset === undefined ? (checked ? 'complete' : 'open') : markdownTaskState(body, offset);
     const Text = own.some((child) => isValidElement(child) && child.type === 'p') ? 'div' : 'span';
     return (
-        <li className={className} data-checked={checked}>
+        <li className={className} data-checked={checked} data-task-state={state}>
             <input
                 type="checkbox"
                 className="markdown-task-checkbox"
-                checked={checked}
+                checked={state === 'complete'}
+                ref={(element) => {
+                    if (element) element.indeterminate = state === 'skipped';
+                }}
                 disabled={!editable}
                 readOnly={!editable}
                 aria-label={taskItemLabel(node) || 'Checklist item'}
+                aria-description={
+                    cycleSkipped
+                        ? `${state}; activate to ${state === 'open' ? 'complete' : state === 'complete' ? 'skip' : 'reopen'}`
+                        : undefined
+                }
                 onClick={(event) => event.stopPropagation()}
                 onChange={(event) => {
                     if (!editable || offset === undefined) return;
-                    const next = setMarkdownTask(body, offset, event.target.checked);
+                    const nextState = cycleSkipped
+                        ? state === 'open'
+                            ? 'complete'
+                            : state === 'complete'
+                              ? 'skipped'
+                              : 'open'
+                        : event.target.checked
+                          ? 'complete'
+                          : 'open';
+                    const next = setMarkdownTaskState(body, offset, nextState);
                     if (next !== null && next !== body) {
-                        const container = event.currentTarget.closest('.markdown-body');
-                        if (!container) throw new Error('Checklist is outside its Markdown body.');
-                        const boxes = container.querySelectorAll<HTMLInputElement>('.markdown-task-checkbox');
-                        onBodyChange?.(
-                            next,
-                            Array.from(boxes).every((item) => item.checked)
-                        );
+                        const counts = countMarkdownTasks(next);
+                        onBodyChange?.(next, counts.total > 0 && counts.checked === counts.total);
                     }
                 }}
             />
@@ -245,11 +262,13 @@ function MarkdownListItem({
 const MarkdownBodyChangeContext = createContext<((body: string, checklistComplete: boolean) => void) | undefined>(
     undefined
 );
+const MarkdownCycleSkippedContext = createContext(false);
 
 export function MarkdownNoteBody({
     body,
     className = 'markdown-body',
     onBodyChange,
+    cycleSkipped = false,
     sectionCommand = null,
     sectionAside = null,
 }: {
@@ -257,6 +276,7 @@ export function MarkdownNoteBody({
     className?: string;
     /** When given, task-list checkboxes are clickable and report the updated Markdown. */
     onBodyChange?: (body: string, checklistComplete: boolean) => void;
+    cycleSkipped?: boolean;
     /** Expands or collapses every section when its `seq` changes. */
     sectionCommand?: SectionCommand | null;
     /** Renders each `## ` section through this, for example to add a commentary rail. */
@@ -281,8 +301,15 @@ export function MarkdownNoteBody({
             },
             li: function ListItem({ node, className: itemClass, children }) {
                 const onChange = useContext(MarkdownBodyChangeContext);
+                const allowSkipped = useContext(MarkdownCycleSkippedContext);
                 return (
-                    <MarkdownListItem node={node} className={itemClass} body={body} onBodyChange={onChange}>
+                    <MarkdownListItem
+                        node={node}
+                        className={itemClass}
+                        body={body}
+                        onBodyChange={onChange}
+                        cycleSkipped={allowSkipped}
+                    >
                         {children}
                     </MarkdownListItem>
                 );
@@ -306,19 +333,21 @@ export function MarkdownNoteBody({
     );
     return (
         <MarkdownBodyChangeContext.Provider value={onBodyChange}>
-            <SectionAsideContext.Provider value={sectionAside}>
-                <SectionCommandContext.Provider value={sectionCommand}>
-                    <div className={className}>
-                        <ReactMarkdown
-                            remarkPlugins={[remarkGfm, remarkBreaks, remarkNoteSections]}
-                            urlTransform={allowedMarkdownUrl}
-                            components={components}
-                        >
-                            {body}
-                        </ReactMarkdown>
-                    </div>
-                </SectionCommandContext.Provider>
-            </SectionAsideContext.Provider>
+            <MarkdownCycleSkippedContext.Provider value={cycleSkipped}>
+                <SectionAsideContext.Provider value={sectionAside}>
+                    <SectionCommandContext.Provider value={sectionCommand}>
+                        <div className={className}>
+                            <ReactMarkdown
+                                remarkPlugins={[remarkGfm, remarkBreaks, remarkNoteSections]}
+                                urlTransform={allowedMarkdownUrl}
+                                components={components}
+                            >
+                                {body}
+                            </ReactMarkdown>
+                        </div>
+                    </SectionCommandContext.Provider>
+                </SectionAsideContext.Provider>
+            </MarkdownCycleSkippedContext.Provider>
         </MarkdownBodyChangeContext.Provider>
     );
 }

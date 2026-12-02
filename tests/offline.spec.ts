@@ -6,7 +6,8 @@ import type { ServerGlobalNote, ServerIdea, ServerJournalEntry } from '../shared
 import type { ServerTask } from '../shared/tasks';
 
 /** A list row by its title. The reader's commentary toggle repeats the title, so the search stays inside the list. */
-const row = (page: Page, title: string) => page.locator('.wb-list').getByRole('button', { name: title });
+const row = (page: Page, title: string) =>
+    page.locator('.wb-list-row').filter({ has: page.getByRole('button', { name: `Edit ${title}`, exact: true }) });
 
 test('first visit prepares a new offline tab, all edit queues survive reload and reconnect once', async ({
     page,
@@ -135,7 +136,7 @@ test('stalled API requests time out, preserve a queued edit and recover without 
     const idea = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
     await titleField(idea).fill('Saved during Internet outage');
     await saveEntry(page);
-    await expect(page.getByRole('button', { name: 'Saved during Internet outage' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Saved during Internet outage', exact: true })).toBeVisible();
     await expect(page.locator('.local-badge')).toHaveText('Sync paused, 1 change waiting', { timeout: 13_000 });
     await page.unroute('**/api/**');
     await expect(page.locator('.local-badge')).toHaveText('Synced', { timeout: 35_000 });

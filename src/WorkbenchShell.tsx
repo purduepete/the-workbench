@@ -15,6 +15,7 @@ import {
     FileText,
     Folder,
     Globe,
+    GripVertical,
     House,
     ListTodo,
     Maximize2,
@@ -29,6 +30,15 @@ import {
     Trash2,
     X,
 } from 'lucide-react';
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import {
+    arrayMove,
+    SortableContext,
+    sortableKeyboardCoordinates,
+    useSortable,
+    verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import type { ServerTask, TaskSplitMutation } from '../shared/tasks';
 import { commentLimits } from '../shared/contracts';
 import { statusForSolution } from '../shared/status';
@@ -62,6 +72,7 @@ import type { useCommentsSync } from './useCommentsSync';
 import type { useGlobalNotesSync } from './useGlobalNotesSync';
 import type { useIdeasSync } from './useIdeasSync';
 import type { useJournalSync } from './useJournalSync';
+import { useJournalOrders } from './useJournalOrders';
 import type { useSolutions } from './useSolutions';
 import type { useTasksSync } from './useTasksSync';
 
@@ -81,6 +92,44 @@ type EntrySelected =
     { type: 'daily'; value: JournalEntry } | { type: 'global'; value: GlobalNote } | { type: 'idea'; value: Idea };
 type Selected = EntrySelected | { type: 'task'; value: ServerTask };
 type ListItem = Selected & { date: string; title: string; body: string; tags: string[]; group: string };
+
+function SortableNoteRow({
+    item,
+    enabled,
+    children,
+}: {
+    item: ListItem & { type: 'daily' };
+    enabled: boolean;
+    children: ReactNode;
+}) {
+    const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+        id: item.value.id,
+        disabled: !enabled,
+    });
+    return (
+        <div
+            ref={setNodeRef}
+            className="wb-sortable-note"
+            style={{ transform: CSS.Transform.toString(transform), transition }}
+            data-dragging={isDragging || undefined}
+        >
+            {enabled && (
+                <button
+                    ref={setActivatorNodeRef}
+                    type="button"
+                    className="wb-note-drag-handle"
+                    {...attributes}
+                    {...listeners}
+                    aria-label={`Move ${item.title}`}
+                    title="Drag to reorder notes on this day"
+                >
+                    <GripVertical size={16} aria-hidden="true" />
+                </button>
+            )}
+            {children}
+        </div>
+    );
+}
 
 function storedNumber(key: string, fallback: number, min: number, max: number) {
     try {
@@ -573,6 +622,11 @@ export function WorkbenchShell({
     onDraftProtectionChange,
 }: WorkbenchShellProps) {
     const { resolvedTheme, storageWarning, setPreference } = useTheme();
+    const journalOrders = useJournalOrders(journal.ready && journal.waiting === 0);
+    const noteSensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    );
     const [space, setSpace] = useState<'home' | 'work'>(() => {
         try {
             return localStorage.getItem(STORAGE.space) === 'home' ? 'home' : 'work';
@@ -644,16 +698,8 @@ export function WorkbenchShell({
     });
     const listRef = useRef<HTMLDivElement>(null);
     const readerRef = useRef<HTMLElement>(null);
-    const taskDetailsRef = useRef<HTMLElement>(null);
-    const [checklistProgress, setChecklistProgress] = useState({ checked: 0, total: 0 });
-    useLayoutEffect(() => {
-        const boxes = taskDetailsRef.current?.querySelectorAll<HTMLInputElement>('.markdown-task-checkbox');
-        const checked = boxes ? Array.from(boxes).filter((box) => box.checked).length : 0;
-        const total = boxes?.length ?? 0;
-        setChecklistProgress((current) =>
-            current.checked === checked && current.total === total ? current : { checked, total }
-        );
-    }, [selected, readerClosed]);
+    const checklistProgress =
+        selected?.type === 'task' ? countMarkdownTasks(selected.value.body) : { checked: 0, total: 0 };
     useSearchHighlight(listRef, query, '.wb-list-row, .wb-task-row');
     useSearchHighlight(readerRef, query, '.wb-reader-body');
     useEffect(() => store(STORAGE.rail, String(Math.round(railWidth))), [railWidth]);
@@ -876,7 +922,7 @@ export function WorkbenchShell({
                       }))
                 : [];
         const needle = query.trim().toLocaleLowerCase();
-        return [...globals, ...ideas, ...notes, ...taskItems]
+        const sorted = [...globals, ...ideas, ...notes, ...taskItems]
             .filter(
                 (item) =>
                     (!selectedTag ||
@@ -891,6 +937,20 @@ export function WorkbenchShell({
                     b.date.localeCompare(a.date) ||
                     b.value.updatedAt.localeCompare(a.value.updatedAt)
             );
+        const dates = new Set(sorted.filter((item) => item.type === 'daily').map((item) => item.date));
+        for (const date of dates) {
+            const order = journalOrders.orders.get(`${date}:${space}`);
+            if (!order) continue;
+            const ranks = new Map(order.orderedIds.map((id, index) => [id, index]));
+            const sameDay = sorted
+                .filter((item) => item.type === 'daily' && item.date === date)
+                .sort((a, b) => (ranks.get(a.value.id) ?? Infinity) - (ranks.get(b.value.id) ?? Infinity));
+            let index = 0;
+            sorted.forEach((item, position) => {
+                if (item.type === 'daily' && item.date === date) sorted[position] = sameDay[index++];
+            });
+        }
+        return sorted;
     })();
     useEffect(() => {
         if (
@@ -941,6 +1001,7 @@ export function WorkbenchShell({
     }, [view, selected, readerClosed, visibleTasks]);
     const notice =
         taskActionError ??
+        journalOrders.error ??
         sync.notice ??
         journal.notice ??
         globalNotes.notice ??
@@ -949,6 +1010,7 @@ export function WorkbenchShell({
         storageWarning;
     const clearNotice = () => {
         setTaskActionError(null);
+        journalOrders.clearError();
         sync.clearNotice();
         journal.clearNotice();
         globalNotes.clearNotice();
@@ -956,7 +1018,12 @@ export function WorkbenchShell({
         tasks.clearNotice();
     };
     const syncError =
-        sync.syncError ?? journal.syncError ?? globalNotes.syncError ?? comments.syncError ?? tasks.syncError;
+        sync.syncError ??
+        journal.syncError ??
+        journalOrders.error ??
+        globalNotes.syncError ??
+        comments.syncError ??
+        tasks.syncError;
     const refreshAll = async () => {
         if (refreshing) return;
         setRefreshing(true);
@@ -964,6 +1031,7 @@ export function WorkbenchShell({
             await Promise.all([
                 sync.refresh(),
                 journal.refresh(),
+                journalOrders.refresh(),
                 globalNotes.refresh(),
                 comments.refresh(),
                 tasks.refresh(),
@@ -1004,6 +1072,25 @@ export function WorkbenchShell({
                       : 'note',
                 { chooseType: view === 'everything', ...(view === 'undated' ? { date: null } : {}) }
             )
+        );
+    const openEdit = (item: Selected) =>
+        setEditing(
+            item.type === 'idea'
+                ? { mode: 'edit', type: 'solution', idea: item.value }
+                : item.type === 'task'
+                  ? { mode: 'edit', type: 'task', task: item.value }
+                  : {
+                        mode: 'edit',
+                        type: 'note',
+                        id: item.value.id,
+                        date: item.type === 'daily' ? item.value.entryDate : localDateKey(),
+                        global: item.type === 'global',
+                        note: {
+                            title: item.value.title,
+                            body: item.value.body,
+                            tags: item.value.tags,
+                        },
+                    }
         );
     useEffect(() => {
         const handleShortcut = (event: KeyboardEvent) => {
@@ -1124,7 +1211,14 @@ export function WorkbenchShell({
     // Confirms a save; when the server can't be reached the change waits on this device and the toast says so.
     const announceSave = (error: string | null) => {
         if (error) return error;
-        const status = worstStatus(sync.status, journal.status, globalNotes.status, comments.status, tasks.status);
+        const status = worstStatus(
+            sync.status,
+            journal.status,
+            journalOrders.status,
+            globalNotes.status,
+            comments.status,
+            tasks.status
+        );
         const queued = !navigator.onLine || status === 'offline' || status === 'paused';
         setSaveToast((current) => ({
             text: queued ? 'Saved on this device · will sync when connected' : 'Saved',
@@ -1304,12 +1398,18 @@ export function WorkbenchShell({
                             status={worstStatus(
                                 sync.status,
                                 journal.status,
+                                journalOrders.status,
                                 globalNotes.status,
                                 comments.status,
                                 tasks.status
                             )}
                             waiting={
-                                sync.waiting + journal.waiting + globalNotes.waiting + comments.waiting + tasks.waiting
+                                sync.waiting +
+                                journal.waiting +
+                                journalOrders.waiting +
+                                globalNotes.waiting +
+                                comments.waiting +
+                                tasks.waiting
                             }
                             detail={syncError}
                             onRetry={refreshing ? undefined : () => void refreshAll()}
@@ -1459,6 +1559,11 @@ export function WorkbenchShell({
                                 setSelected({ type: 'task', value: task });
                                 setReaderClosed(false);
                             }}
+                            onEdit={(task) => {
+                                setSelected({ type: 'task', value: task });
+                                setReaderClosed(false);
+                                openEdit({ type: 'task', value: task });
+                            }}
                         />
                     ) : (
                         <>
@@ -1567,73 +1672,159 @@ export function WorkbenchShell({
                                                 </span>
                                                 <span>{items.length}</span>
                                             </button>
-                                            {expanded &&
-                                                items.map((item, index) => {
-                                                    const next = items[index + 1];
-                                                    const selectedRow =
-                                                        selected?.type === item.type &&
-                                                        selected.value.id === item.value.id;
-                                                    const solution =
-                                                        item.type === 'idea' &&
-                                                        view !== 'archive' &&
-                                                        !(view === 'ideas' && selectedSolution)
-                                                            ? solutionName(
-                                                                  solutionsState.solutions,
-                                                                  item.value.solution
-                                                              )
-                                                            : null;
-                                                    const badges = [
-                                                        ...(solution ? [{ label: solution, isSolution: true }] : []),
-                                                        ...item.tags.map((tag) => ({ label: tag, isSolution: false })),
-                                                    ].slice(0, 3);
-                                                    return (
-                                                        <button
-                                                            key={`${item.type}-${item.value.id}`}
-                                                            className="wb-list-row"
-                                                            data-day-end={!next || next.date !== item.date || undefined}
-                                                            data-selected={selectedRow || undefined}
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setSelected(item);
-                                                                setReaderClosed(false);
-                                                            }}
-                                                        >
-                                                            <span className="wb-cell-date">
-                                                                {item.type === 'global' ? (
-                                                                    <Globe size={12} aria-label="Global" />
-                                                                ) : item.type === 'idea' && item.value.pinned ? (
-                                                                    <Pin size={12} aria-label="Pinned" />
-                                                                ) : item.date ? (
-                                                                    shortDate(item.date)
-                                                                ) : null}
-                                                            </span>
-                                                            <span className="wb-cell-title">
-                                                                <i className={`wb-dot ${dotClass(item)}`} />
-                                                                <span>{item.title}</span>
-                                                            </span>
-                                                            <span className="wb-cell-preview">
-                                                                {previewText(item.body) || '—'}
-                                                            </span>
-                                                            <span className="wb-cell-badges">
-                                                                {view === 'everything' && item.type === 'task' && (
-                                                                    <span className="pill-meta">task</span>
-                                                                )}
-                                                                {badges.map((badge) => (
-                                                                    <span
-                                                                        className={
-                                                                            badge.isSolution
-                                                                                ? 'pill-meta idea'
-                                                                                : 'pill-meta'
-                                                                        }
-                                                                        key={`${badge.isSolution ? 'solution' : 'tag'}-${badge.label}`}
-                                                                    >
-                                                                        {badge.label}
+                                            {expanded && (
+                                                <DndContext
+                                                    sensors={noteSensors}
+                                                    collisionDetection={closestCenter}
+                                                    onDragEnd={({ active, over }) => {
+                                                        if (!over || active.id === over.id) return;
+                                                        const moved = items.find(
+                                                            (item) =>
+                                                                item.type === 'daily' && item.value.id === active.id
+                                                        );
+                                                        const target = items.find(
+                                                            (item) => item.type === 'daily' && item.value.id === over.id
+                                                        );
+                                                        if (!moved || !target || moved.date !== target.date) return;
+                                                        const ids = items
+                                                            .filter(
+                                                                (item) =>
+                                                                    item.type === 'daily' && item.date === moved.date
+                                                            )
+                                                            .map((item) => item.value.id);
+                                                        const from = ids.indexOf(String(active.id));
+                                                        const to = ids.indexOf(String(over.id));
+                                                        if (from >= 0 && to >= 0)
+                                                            journalOrders.reorder(
+                                                                moved.date,
+                                                                space,
+                                                                arrayMove(ids, from, to)
+                                                            );
+                                                    }}
+                                                >
+                                                    <SortableContext
+                                                        items={items
+                                                            .filter((item) => item.type === 'daily')
+                                                            .map((item) => item.value.id)}
+                                                        strategy={verticalListSortingStrategy}
+                                                    >
+                                                        {items.map((item, index) => {
+                                                            const next = items[index + 1];
+                                                            const selectedRow =
+                                                                selected?.type === item.type &&
+                                                                selected.value.id === item.value.id;
+                                                            const solution =
+                                                                item.type === 'idea' &&
+                                                                view !== 'archive' &&
+                                                                !(view === 'ideas' && selectedSolution)
+                                                                    ? solutionName(
+                                                                          solutionsState.solutions,
+                                                                          item.value.solution
+                                                                      )
+                                                                    : null;
+                                                            const badges = [
+                                                                ...(solution
+                                                                    ? [{ label: solution, isSolution: true }]
+                                                                    : []),
+                                                                ...item.tags.map((tag) => ({
+                                                                    label: tag,
+                                                                    isSolution: false,
+                                                                })),
+                                                            ].slice(0, 3);
+                                                            const row = (
+                                                                <div
+                                                                    className="wb-list-row"
+                                                                    data-day-end={
+                                                                        !next || next.date !== item.date || undefined
+                                                                    }
+                                                                    data-selected={selectedRow || undefined}
+                                                                >
+                                                                    <button
+                                                                        className="wb-list-select"
+                                                                        type="button"
+                                                                        aria-label={`View ${item.title}`}
+                                                                        onClick={() => {
+                                                                            setSelected(item);
+                                                                            setReaderClosed(false);
+                                                                        }}
+                                                                    />
+                                                                    <span className="wb-cell-date">
+                                                                        {item.type === 'global' ? (
+                                                                            <Globe size={12} aria-label="Global" />
+                                                                        ) : item.type === 'idea' &&
+                                                                          item.value.pinned ? (
+                                                                            <Pin size={12} aria-label="Pinned" />
+                                                                        ) : item.date ? (
+                                                                            shortDate(item.date)
+                                                                        ) : null}
                                                                     </span>
-                                                                ))}
-                                                            </span>
-                                                        </button>
-                                                    );
-                                                })}
+                                                                    <span className="wb-cell-title">
+                                                                        <i className={`wb-dot ${dotClass(item)}`} />
+                                                                        <button
+                                                                            className="wb-list-edit-title"
+                                                                            type="button"
+                                                                            aria-label={`Edit ${item.title}`}
+                                                                            onClick={() => {
+                                                                                setSelected(item);
+                                                                                setReaderClosed(false);
+                                                                                openEdit(item);
+                                                                            }}
+                                                                        >
+                                                                            {item.title}
+                                                                        </button>
+                                                                    </span>
+                                                                    <span className="wb-cell-preview">
+                                                                        {previewText(item.body) || '—'}
+                                                                    </span>
+                                                                    <span className="wb-cell-badges">
+                                                                        {view === 'everything' &&
+                                                                            item.type === 'task' && (
+                                                                                <span className="pill-meta">task</span>
+                                                                            )}
+                                                                        {badges.map((badge) => (
+                                                                            <span
+                                                                                className={
+                                                                                    badge.isSolution
+                                                                                        ? 'pill-meta idea'
+                                                                                        : 'pill-meta'
+                                                                                }
+                                                                                key={`${badge.isSolution ? 'solution' : 'tag'}-${badge.label}`}
+                                                                            >
+                                                                                {badge.label}
+                                                                            </span>
+                                                                        ))}
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                            if (item.type !== 'daily')
+                                                                return (
+                                                                    <div key={`${item.type}-${item.value.id}`}>
+                                                                        {row}
+                                                                    </div>
+                                                                );
+                                                            const dayCount = items.filter(
+                                                                (other) =>
+                                                                    other.type === 'daily' && other.date === item.date
+                                                            ).length;
+                                                            return (
+                                                                <SortableNoteRow
+                                                                    key={`daily-${item.value.id}`}
+                                                                    item={item}
+                                                                    enabled={
+                                                                        dayCount > 1 &&
+                                                                        !query.trim() &&
+                                                                        !selectedTag &&
+                                                                        journalOrders.available &&
+                                                                        journal.waiting === 0
+                                                                    }
+                                                                >
+                                                                    {row}
+                                                                </SortableNoteRow>
+                                                            );
+                                                        })}
+                                                    </SortableContext>
+                                                </DndContext>
+                                            )}
                                         </section>
                                     );
                                 };
@@ -1766,29 +1957,7 @@ export function WorkbenchShell({
                                 aria-label="Edit"
                                 data-tooltip="Edit"
                                 data-tooltip-pos="bottom"
-                                onClick={() =>
-                                    setEditing(
-                                        selected.type === 'idea'
-                                            ? { mode: 'edit', type: 'solution', idea: selected.value }
-                                            : selected.type === 'task'
-                                              ? { mode: 'edit', type: 'task', task: selected.value }
-                                              : {
-                                                    mode: 'edit',
-                                                    type: 'note',
-                                                    id: selected.value.id,
-                                                    date:
-                                                        selected.type === 'daily'
-                                                            ? selected.value.entryDate
-                                                            : localDateKey(),
-                                                    global: selected.type === 'global',
-                                                    note: {
-                                                        title: selected.value.title,
-                                                        body: selected.value.body,
-                                                        tags: selected.value.tags,
-                                                    },
-                                                }
-                                    )
-                                }
+                                onClick={() => openEdit(selected)}
                             >
                                 <Pencil size={15} />
                             </button>
@@ -1959,7 +2128,7 @@ export function WorkbenchShell({
                                                 </span>
                                             )}
                                         </dt>
-                                        <dd ref={taskDetailsRef}>
+                                        <dd>
                                             {checklistProgress.total > 0 && (
                                                 <div
                                                     className="wb-task-progress"
@@ -1979,6 +2148,7 @@ export function WorkbenchShell({
                                             <MarkdownNoteBody
                                                 body={selected.value.body || 'No details yet.'}
                                                 className="idea-body markdown-body"
+                                                cycleSkipped
                                                 onBodyChange={(body, completed) => {
                                                     const task = selected.value;
                                                     const error = tasks.save({
@@ -2462,6 +2632,7 @@ function TaskList({
     onShowCompleted,
     onToggle,
     onSelect,
+    onEdit,
 }: {
     tasks: ServerTask[];
     hiddenCompleted: boolean;
@@ -2473,6 +2644,7 @@ function TaskList({
     onShowCompleted: () => void;
     onToggle: (task: ServerTask) => void;
     onSelect: (task: ServerTask) => void;
+    onEdit: (task: ServerTask) => void;
 }) {
     if (tasks.length === 0)
         return (
@@ -2512,20 +2684,29 @@ function TaskList({
             >
                 {task.completed && <Check size={13} />}
             </button>
-            <button
-                className="wb-task-content"
-                type="button"
-                aria-pressed={task.id === selectedId}
-                onClick={() => onSelect(task)}
-            >
+            <div className="wb-task-content">
+                <button
+                    className="wb-task-select"
+                    type="button"
+                    aria-label={`View ${task.title}`}
+                    aria-pressed={task.id === selectedId}
+                    onClick={() => onSelect(task)}
+                />
                 <span className="wb-task-title">
                     <i className={`wb-dot ${dotClass({ type: 'task', value: task })}`} aria-hidden="true" />
-                    <strong>{task.title}</strong>
+                    <button
+                        className="wb-list-edit-title"
+                        type="button"
+                        aria-label={`Edit ${task.title}`}
+                        onClick={() => onEdit(task)}
+                    >
+                        <strong>{task.title}</strong>
+                    </button>
                 </span>
                 <span className="wb-cell-badges">
                     <TaskSteps body={task.body} />
                 </span>
-            </button>
+            </div>
         </div>
     );
     const undated = tasks.filter((task) => task.taskDate === null);

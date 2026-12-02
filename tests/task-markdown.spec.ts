@@ -17,7 +17,7 @@ const taskRow = (page: Page, title: string) =>
 const doneToggle = (page: Page) =>
     page.locator('.wb-topbar-right').getByRole('button', { name: /^(Show|Hide) (\d+ )?done$/ });
 async function openTask(page: Page, title: string) {
-    await taskRow(page, title).locator('.wb-task-content').click();
+    await taskRow(page, title).locator('.wb-task-select').press('Enter');
     await expect(reader(page)).toBeVisible();
 }
 async function editTask(page: Page, title: string): Promise<Locator> {
@@ -101,7 +101,10 @@ test.describe('touch task details', () => {
         await titleField(dialog).fill(title);
         await detailsField(dialog).fill(body);
         await saveEntry(page);
-        await taskRow(page, title).locator('.wb-task-content').tap();
+        const select = taskRow(page, title).locator('.wb-task-select');
+        const box = await select.boundingBox();
+        if (!box) throw new Error('Task selection area is not visible.');
+        await select.tap({ position: { x: box.width - 2, y: box.height / 2 } });
         const panel = reader(page);
         await expect(panel).toBeVisible();
         await expect(panel.locator('.markdown-body strong')).toHaveText('Important detail');

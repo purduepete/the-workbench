@@ -108,7 +108,7 @@ test('reopens offline, keeps edits, and syncs them once on reconnect', async ({ 
         await saveEntry(page);
         previous = title;
     }
-    await expect(page.getByRole('button', { name: 'Offline thought v3' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Offline thought v3', exact: true })).toBeVisible();
 
     await context.setOffline(false);
     await expect(page.locator('.local-badge')).toHaveText('Synced', { timeout: 15_000 });

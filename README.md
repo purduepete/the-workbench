@@ -9,7 +9,12 @@ Reduced motion removes the entrance animation.
 
 The Workbench keeps ideas with tags, pins, search and archive alongside date-grouped notes and Home/Work tasks.
 Everything includes tasks in the current space, using the Tasks view's completed-task filter.
+Click an item's title in the list to open its editor; click elsewhere on its row to open the reader.
+Drag the handle beside a dated note to reorder notes on the same day and in the same Home or Work space.
+The order syncs across devices; clear search and tag filters before reordering.
 Tasks may be undated, and their dates can be changed or cleared. No date in the left rail shows undated tasks.
+In the task reader, activate a checklist step to cycle through open, complete, and skipped.
+Skipped steps are struck out and excluded from the progress total. Activating a skipped step reopens it.
 From the task editor, select checklist steps to move into a new dated task. Saving creates the new task and saves
 the original editor's changes while removing the selected steps in one change. If the original changed elsewhere,
 it stays intact and both editor texts remain available for recovery on this device.
@@ -370,19 +375,20 @@ and moves the schema to version 8.
 `010_idea_github_issues.sql` adds `idea_github_issues` for Create issue, grants the runtime role access and moves the
 schema to version 9. Existing tables are unchanged.
 `011_undated_tasks.sql` permits undated tasks and adds date-move receipt fields, moving the schema to version 10.
+`012_note_order.sql` adds same-day note ordering and mutation receipts, moving the schema to version 11.
 Apply pending migrations through
 the reviewed database-change procedure in `Deployment.md` (stop the app, apply them in order as the migrator,
 re-run the `Manage-Postgres.ps1` grant plan, then release). The server reports not ready until all tables
-exist at schema version 10, including daily note ids and titles, receipt note ids, comments, idea priority and issue
-links.
+exist at schema version 11, including daily note ids and titles, ordering and receipt tables, comments, idea priority
+and issue links.
 
 `TEST_DATABASE_URL` runs `tests/journal-postgres.test.ts` against a disposable local database. It drops and recreates
-`public`, so it requires loopback, database `the_workbench_test`, and user `workbench_test`. Independently review the
-target and DDL before running it:
+`public`, so it requires loopback port 55450, database `the_workbench_test`, user `workbench_test`, and no URL
+connection overrides. Independently review the target and DDL before running it:
 
 ```powershell
-docker run -d --rm --name the-workbench-pgtest -e POSTGRES_USER=workbench_test -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=the_workbench_test -p 55432:5432 postgres:17-alpine
-$env:TEST_DATABASE_URL = 'postgres://workbench_test:localtest@localhost:55432/the_workbench_test'
+docker run -d --rm --name the-workbench-pgtest -e POSTGRES_USER=workbench_test -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=the_workbench_test -p 127.0.0.1:55450:5432 postgres:17-alpine
+$env:TEST_DATABASE_URL = 'postgres://workbench_test:localtest@localhost:55450/the_workbench_test'
 npx vitest run tests/journal-postgres.test.ts
 docker stop the-workbench-pgtest
 ```

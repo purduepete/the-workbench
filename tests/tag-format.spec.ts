@@ -18,7 +18,10 @@ for (const theme of ['midnight', 'light']) {
 
         const styles = [];
         for (const title of [`Tag format ${theme} idea`, `Tag format ${theme} note`]) {
-            const tag = page.getByRole('button', { name: title }).locator('.pill-meta', { hasText: 'example' });
+            const tag = page
+                .locator('.wb-list-row')
+                .filter({ has: page.getByRole('button', { name: `Edit ${title}`, exact: true }) })
+                .locator('.pill-meta', { hasText: 'example' });
             await expect(tag).toBeVisible();
             styles.push(
                 await tag.evaluate((node) => {

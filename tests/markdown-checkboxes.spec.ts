@@ -64,7 +64,7 @@ test('ticking a task checklist item saves the task details', async ({ page }) =>
     await detailsField(dialog).fill(body);
     await saveEntry(page);
     const row = taskRow(page, 'Checklist task');
-    await row.locator('.wb-task-content').click();
+    await row.locator('.wb-task-select').press('Enter');
     const milk = reader(page).getByRole('checkbox', { name: 'Buy milk', exact: true });
     await milk.click();
     await expect(milk).toBeChecked();
@@ -77,7 +77,7 @@ test('ticking a task checklist item saves the task details', async ({ page }) =>
         .getByRole('button', { name: /^Show \d+ done$/ })
         .first()
         .click();
-    await taskRow(page, 'Checklist task').locator('.wb-task-content').click();
+    await taskRow(page, 'Checklist task').locator('.wb-task-select').press('Enter');
     await expect(reader(page).getByRole('checkbox', { name: 'Buy milk', exact: true })).toBeChecked();
 });
 
@@ -92,7 +92,7 @@ test('clicking task checkboxes in the reader keeps the task open, and completing
     await detailsField(dialog).fill(items.map((item) => `- [ ] ${item}`).join('\n'));
     await saveEntry(page);
     const row = taskRow(page, 'Long checklist task');
-    await row.locator('.wb-task-content').click();
+    await row.locator('.wb-task-select').press('Enter');
     await expect(reader(page).getByRole('heading', { name: 'Long checklist task', exact: true })).toBeVisible();
 
     await reader(page).getByRole('checkbox', { name: 'Gutters', exact: true }).click();
@@ -102,4 +102,28 @@ test('clicking task checkboxes in the reader keeps the task open, and completing
     await row.getByRole('button', { name: 'Complete Long checklist task', exact: true }).click();
     await expect(reader(page).locator('.wb-task-status')).toHaveText('Done');
     await expect(reader(page).getByRole('heading', { name: 'Long checklist task', exact: true })).toBeVisible();
+});
+
+test('skipped steps stay struck out and excluded from progress after reload', async ({ page }) => {
+    await page.goto('/notes');
+    const dialog = await openNewEntry(page, { view: 'Tasks' });
+    await titleField(dialog).fill('Skip checklist task');
+    await detailsField(dialog).fill('- [ ] First\n- [x] Second\n- [ ] Third');
+    await saveEntry(page);
+    await openEntry(page, 'Skip checklist task');
+    const first = reader(page).getByRole('checkbox', { name: 'First', exact: true });
+    await first.click();
+    await first.click();
+    await expect(first).toHaveJSProperty('indeterminate', true);
+    await expect(first.locator('..').locator('.markdown-task-text')).toHaveCSS('text-decoration-line', 'line-through');
+    await expect(reader(page).locator('.wb-task-steps-count')).toHaveText('1 of 2');
+    await expect(page.locator('.local-badge')).toHaveText('Synced');
+    await page.reload();
+    await openEntry(page, 'Skip checklist task');
+    await expect(reader(page).getByRole('checkbox', { name: 'First', exact: true })).toHaveJSProperty(
+        'indeterminate',
+        true
+    );
+    await reader(page).getByRole('checkbox', { name: 'First', exact: true }).click();
+    await expect(reader(page).locator('.wb-task-steps-count')).toHaveText('1 of 3');
 });

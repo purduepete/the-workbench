@@ -7,6 +7,7 @@ import {
     journalCommentMutationSchema,
     globalNoteQuerySchema,
     journalMutationSchema,
+    journalOrderMutationSchema,
     journalQuerySchema,
     mutationSchema,
     solutionSettingSchema,
@@ -168,6 +169,17 @@ export function createApp(options: {
             return;
         }
         res.json(await options.store.applyJournal(parsed.data));
+    });
+    app.get('/api/journal/orders', async (_req, res) => {
+        res.json({ orders: await options.store.listJournalOrders() });
+    });
+    app.post('/api/journal/orders', async (req, res) => {
+        const parsed = journalOrderMutationSchema.safeParse(req.body);
+        if (!parsed.success) {
+            res.status(400).json({ error: 'Send a date, category and unique note ids.' });
+            return;
+        }
+        res.json(await options.store.applyJournalOrder(parsed.data));
     });
     app.get('/api/journal/comments', async (req, res) => {
         const query = globalNoteQuerySchema.safeParse(req.query);
