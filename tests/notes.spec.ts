@@ -23,6 +23,40 @@ async function gotoNotes(page: Page) {
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 }
 
+test('reader font size scales, persists, resets and stops at its limits', async ({ page }) => {
+    await page.goto('/tasks');
+    const dialog = await openNewEntry(page);
+    await titleField(dialog).fill('Reader font size task');
+    await detailsField(dialog).fill('Reader font size body');
+    await saveEntry(page);
+    await openEntry(page, 'Reader font size task');
+    const entry = reader(page);
+    const title = entry.getByRole('heading', { name: 'Reader font size task' });
+    const body = entry.getByText('Reader font size body');
+    const decrease = entry.getByRole('button', { name: 'Decrease reader font size' });
+    const increase = entry.getByRole('button', { name: 'Increase reader font size' });
+    const reset = entry.getByRole('button', { name: 'Reset reader font size' });
+
+    await expect(title).toHaveCSS('font-size', '22px');
+    await expect(body).toHaveCSS('font-size', '14.5px');
+    await increase.click();
+    await expect(title).toHaveCSS('font-size', '24.2px');
+    await expect(body).toHaveCSS('font-size', '15.95px');
+    await page.reload();
+    await openEntry(page, 'Reader font size task');
+    await expect(title).toHaveCSS('font-size', '24.2px');
+    await reset.click();
+    await expect(title).toHaveCSS('font-size', '22px');
+    await expect(reset).toBeDisabled();
+    await decrease.click();
+    await decrease.click();
+    await expect(decrease).toBeDisabled();
+    await expect(title).toHaveCSS('font-size', '17.6px');
+    for (let i = 0; i < 12; i++) await increase.click();
+    await expect(increase).toBeDisabled();
+    await expect(title).toHaveCSS('font-size', '44px');
+});
+
 test('same-day note order syncs to another browser and title opens the editor', async ({ page, browser }) => {
     await page.goto('/notes');
     await chooseSpace(page, 'Work');

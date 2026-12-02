@@ -113,6 +113,49 @@ test('task details stay readable in the reader after editing on a phone', async 
     await expect(entry.getByText('Paragraph 8 with enough text')).toBeVisible();
 });
 
+test('reader font controls stay aligned with a wrapped title on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto('/tasks');
+    await page.getByRole('button', { name: 'New', exact: true }).tap();
+    const dialog = page.getByRole('dialog');
+    const title = 'A long reader title that wraps across multiple lines on an iPhone';
+    await titleField(dialog).fill(title);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    const select = page.getByRole('button', { name: `View ${title}`, exact: true });
+    const box = await select.boundingBox();
+    if (!box) throw new Error('Task selection area is not visible.');
+    await select.tap({ position: { x: box.width - 2, y: box.height / 2 } });
+    const entry = reader(page);
+    const decrease = entry.getByRole('button', { name: 'Decrease reader font size' });
+    const increase = entry.getByRole('button', { name: 'Increase reader font size' });
+    for (const [button, count] of [
+        [decrease, 2],
+        [increase, 2],
+        [increase, 10],
+    ] as const) {
+        for (let i = 0; i < count; i++) await button.tap();
+        const geometry = await entry.locator('.wb-reader-title-row').evaluate((row) => {
+            const heading = row.querySelector('h2')!;
+            const headingBox = heading.getBoundingClientRect();
+            const lineHeight = parseFloat(getComputedStyle(heading).lineHeight);
+            const controls = row.querySelector('.wb-reader-font-actions')!.getBoundingClientRect();
+            return {
+                wrapped: headingBox.height > lineHeight,
+                offset: headingBox.top + lineHeight / 2 - (controls.top + controls.height / 2),
+                gap: controls.left - headingBox.right,
+                overflow: controls.right - row.getBoundingClientRect().right,
+            };
+        });
+        expect(geometry.wrapped).toBe(true);
+        expect(geometry.offset).toBeCloseTo(0, 1);
+        expect(geometry.gap).toBeGreaterThanOrEqual(0);
+        expect(geometry.overflow).toBeLessThanOrEqual(0);
+    }
+    await entry.getByRole('button', { name: 'Reset reader font size' }).tap();
+    await expect(entry.getByRole('heading', { name: title })).toHaveCSS('font-size', '22px');
+});
+
 test('solution details stay readable in the reader after editing on a phone', async ({ page }) => {
     await page.goto('/notes');
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();

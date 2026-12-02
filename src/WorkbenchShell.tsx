@@ -21,6 +21,7 @@ import {
     Maximize2,
     Menu,
     Minimize2,
+    Minus,
     Pencil,
     Pin,
     PinOff,
@@ -79,12 +80,17 @@ import type { useTasksSync } from './useTasksSync';
 const STORAGE = {
     rail: 'the-workbench.shell-rail-width',
     reader: 'the-workbench.shell-reader-width',
+    readerFontSize: 'the-workbench.reader-font-size',
     columns: 'the-workbench.shell-columns',
     // Versioned so earlier "show completed" choices reset to the hidden default.
     completed: 'the-workbench.shell-hide-completed-v2',
     space: 'the-workbench.shell-space',
 };
 const DEFAULT_COLUMNS = { date: 88, title: 360, tags: 190 };
+const READER_FONT_DEFAULT = 100;
+const READER_FONT_MIN = 80;
+const READER_FONT_MAX = 200;
+const READER_FONT_STEP = 10;
 // Every device saves its column widths, so a saved title of the old default (250px) is treated as unset.
 const OLD_DEFAULT_TITLE = 250;
 type View = 'everything' | 'daily' | 'ideas' | 'archive' | 'tasks' | 'undated' | 'global' | 'pinned';
@@ -573,9 +579,6 @@ function NoteReader({
     );
     return (
         <>
-            <div className="wb-reader-title-row">
-                <h2>{heading}</h2>
-            </div>
             {note.tags.length > 0 && (
                 <div className="wb-reader-pills">
                     {note.tags.map((tag) => (
@@ -681,6 +684,9 @@ export function WorkbenchShell({
     const [readerWidth, setReaderWidth] = useState(() =>
         storedNumber(STORAGE.reader, 500, 320, Math.max(320, innerWidth - 520))
     );
+    const [readerFontSize, setReaderFontSize] = useState(() =>
+        storedNumber(STORAGE.readerFontSize, READER_FONT_DEFAULT, READER_FONT_MIN, READER_FONT_MAX)
+    );
     const [columns, setColumns] = useState(() => {
         try {
             const saved = JSON.parse(localStorage.getItem(STORAGE.columns) ?? '{}') as Partial<typeof DEFAULT_COLUMNS>;
@@ -705,6 +711,7 @@ export function WorkbenchShell({
     useSearchHighlight(readerRef, query, '.wb-reader-body');
     useEffect(() => store(STORAGE.rail, String(Math.round(railWidth))), [railWidth]);
     useEffect(() => store(STORAGE.reader, String(Math.round(readerWidth))), [readerWidth]);
+    useEffect(() => store(STORAGE.readerFontSize, String(readerFontSize)), [readerFontSize]);
     useEffect(() => store(STORAGE.columns, JSON.stringify(columns)), [columns]);
     useEffect(() => store(STORAGE.completed, String(hideCompleted)), [hideCompleted]);
     useEffect(() => store(STORAGE.space, space), [space]);
@@ -2083,10 +2090,54 @@ export function WorkbenchShell({
                             </button>
                         </div>
                     </header>
-                    <div className={`wb-reader-body ${selected.type === 'task' ? 'wb-reader-task' : 'wb-reader-note'}`}>
+                    <div
+                        className={`wb-reader-body ${selected.type === 'task' ? 'wb-reader-task' : 'wb-reader-note'}`}
+                        style={{ '--wb-reader-font-scale': readerFontSize / 100 } as CSSProperties}
+                    >
+                        <div className="wb-reader-title-row">
+                            <h2>{selected.type === 'daily' ? noteHeading(selected.value) : selected.value.title}</h2>
+                            <div className="wb-reader-font-actions">
+                                <button
+                                    className="wb-icon-button"
+                                    type="button"
+                                    aria-label="Decrease reader font size"
+                                    data-tooltip="Decrease font size"
+                                    data-tooltip-pos="bottom-right"
+                                    disabled={readerFontSize <= READER_FONT_MIN}
+                                    onClick={() =>
+                                        setReaderFontSize((size) => Math.max(READER_FONT_MIN, size - READER_FONT_STEP))
+                                    }
+                                >
+                                    <Minus size={15} aria-hidden="true" />
+                                </button>
+                                <button
+                                    className="wb-icon-button wb-reader-font-reset"
+                                    type="button"
+                                    aria-label="Reset reader font size"
+                                    data-tooltip="Reset font size"
+                                    data-tooltip-pos="bottom-right"
+                                    disabled={readerFontSize === READER_FONT_DEFAULT}
+                                    onClick={() => setReaderFontSize(READER_FONT_DEFAULT)}
+                                >
+                                    100%
+                                </button>
+                                <button
+                                    className="wb-icon-button"
+                                    type="button"
+                                    aria-label="Increase reader font size"
+                                    data-tooltip="Increase font size"
+                                    data-tooltip-pos="bottom-right"
+                                    disabled={readerFontSize >= READER_FONT_MAX}
+                                    onClick={() =>
+                                        setReaderFontSize((size) => Math.min(READER_FONT_MAX, size + READER_FONT_STEP))
+                                    }
+                                >
+                                    <Plus size={15} aria-hidden="true" />
+                                </button>
+                            </div>
+                        </div>
                         {selected.type === 'task' ? (
                             <>
-                                <h2>{selected.value.title}</h2>
                                 <dl className="wb-task-fields">
                                     <div className="wb-task-field">
                                         <dt>Status</dt>
@@ -2155,7 +2206,6 @@ export function WorkbenchShell({
                             </>
                         ) : selected.type === 'idea' ? (
                             <>
-                                <h2>{selected.value.title}</h2>
                                 {selected.value.tags.length > 0 && (
                                     <div className="wb-reader-pills">
                                         {selected.value.tags.map((tag) => (

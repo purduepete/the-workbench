@@ -4396,6 +4396,14 @@ div.markdown-task-text {
     gap: 2px;
     flex: 0 0 auto;
 }
+.wb-reader-font-actions .wb-icon-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.wb-reader-font-actions .wb-icon-button:disabled:hover {
+    color: var(--muted);
+    background: transparent;
+}
 .wb-reader-menu {
     position: relative;
 }
@@ -4490,6 +4498,7 @@ div.markdown-task-text {
     flex: 1;
     overflow-y: auto;
     padding: 20px 22px 48px;
+    font-size: calc(14px * var(--wb-reader-font-scale, 1));
 }
 .wb-reader[data-maximized] .wb-reader-body {
     width: 100%;
@@ -4500,12 +4509,32 @@ div.markdown-task-text {
 .wb-reader-body h2 {
     margin: 0 0 12px;
     color: var(--text);
-    font-size: 22px;
+    font-size: calc(22px * var(--wb-reader-font-scale, 1));
     line-height: 1.25;
 }
 .wb-reader-title-row {
+    --wb-reader-title-line-height: calc(27.5px * var(--wb-reader-font-scale, 1));
+    --wb-reader-font-control-height: 28px;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
+    margin-bottom: 12px;
+}
+.wb-reader-title-row h2 {
+    flex: 1;
+    min-width: 0;
+    margin: max(0px, (var(--wb-reader-font-control-height) - var(--wb-reader-title-line-height)) / 2) 0 0;
+    overflow-wrap: anywhere;
+}
+.wb-reader-font-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 2px;
+    margin-top: max(0px, (var(--wb-reader-title-line-height) - var(--wb-reader-font-control-height)) / 2);
+}
+.wb-shell .wb-reader-font-reset {
+    font-size: 10px;
+    font-weight: 650;
 }
 .wb-reader-title-row .sections-pill {
     flex: 0 0 auto;
@@ -4517,16 +4546,19 @@ div.markdown-task-text {
     gap: 5px;
     margin: 0 0 18px;
 }
+.wb-reader-pills .pill-meta {
+    font-size: calc(11.5px * var(--wb-reader-font-scale, 1));
+}
 /* Reader text styles; the editor's Preview shares them so it matches the saved view. */
 :is(.wb-reader-body, .entry-dialog) .markdown-body {
     color: var(--text-soft);
-    font-size: 14.5px;
+    font-size: calc(14.5px * var(--wb-reader-font-scale, 1));
     line-height: 1.68;
 }
 :is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body .markdown-section-heading {
     border-bottom: 1px solid var(--border);
     margin-bottom: 10px;
-    font-size: 15px;
+    font-size: calc(15px * var(--wb-reader-font-scale, 1));
     line-height: 1.4;
 }
 :is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-section-heading button {
@@ -4536,7 +4568,7 @@ div.markdown-task-text {
 :is(.wb-reader-note, .entry-form:not([data-type='task'])) .markdown-body p.markdown-label-prefix > strong:first-child {
     margin: 14px 0 4px;
     color: var(--accent-bright);
-    font-size: 11px;
+    font-size: calc(11px * var(--wb-reader-font-scale, 1));
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -4585,7 +4617,7 @@ div.markdown-task-text {
 }
 .wb-task-field dt {
     color: var(--muted);
-    font-size: 11px;
+    font-size: calc(11px * var(--wb-reader-font-scale, 1));
     font-weight: 650;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -4652,7 +4684,7 @@ div.markdown-task-text {
     margin: 0;
     padding: 8px 2px;
     border-bottom: 1px solid var(--row-divider);
-    font-size: 15px;
+    font-size: calc(15px * var(--wb-reader-font-scale, 1));
     line-height: 1.4;
 }
 :is(.wb-reader-task, .entry-dialog) .markdown-body li.task-list-item:last-child {
@@ -4800,7 +4832,7 @@ div.markdown-task-text {
     border-radius: 6px;
     padding: 10px 12px;
     margin: 10px 0 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--wb-reader-font-scale, 1));
 }
 .wb-comment-card-head {
     display: flex;
@@ -4831,7 +4863,7 @@ div.markdown-task-text {
     background: var(--hover);
 }
 .wb-comment-md {
-    font-size: 13px;
+    font-size: calc(13px * var(--wb-reader-font-scale, 1));
     line-height: 1.55;
     color: var(--text-soft);
 }
@@ -5189,6 +5221,9 @@ div.markdown-task-text {
     }
 }
 @media (pointer: coarse) {
+    .wb-reader-title-row {
+        --wb-reader-font-control-height: 40px;
+    }
     .wb-rail-item,
     .wb-manage-solutions {
         min-height: 40px;

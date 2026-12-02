@@ -12,6 +12,8 @@ Everything includes tasks in the current space, using the Tasks view's completed
 On the same date, Everything lists daily notes first, then tasks, then solution entries.
 Month sections open independently; opening a week closes the previously open week.
 Click an item's title in the list to open its editor; click elsewhere on its row to open the reader.
+Use the minus and plus buttons beside the reader title to change its text size from 80% to 200%.
+Use 100% to reset it. The setting is saved in the current browser.
 Drag the handle beside a dated note to reorder notes on the same day and in the same Home or Work space.
 The order syncs across devices; clear search and tag filters before reordering.
 Tasks may be undated, and their dates can be changed or cleared. No date in the left rail shows undated tasks.
