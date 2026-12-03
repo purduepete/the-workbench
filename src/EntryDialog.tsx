@@ -814,6 +814,11 @@ export function EntryDialog({
                             maxLength={limit.title}
                             defaultValue={initial.title}
                             onKeyDown={(event) => {
+                                if (event.key === 'Tab' && !event.shiftKey && target.mode === 'new') {
+                                    event.preventDefault();
+                                    bodyRef.current?.focus();
+                                    return;
+                                }
                                 // Enter moves on to the details; Ctrl+Enter still saves.
                                 if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.shiftKey) return;
                                 event.preventDefault();

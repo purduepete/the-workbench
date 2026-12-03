@@ -1471,6 +1471,17 @@ export function WorkbenchShell({
                         >
                             <Menu size={18} />
                         </button>
+                        <span
+                            className="wb-mobile-space"
+                            role="img"
+                            aria-label={`Active space: ${space === 'home' ? 'Home' : 'Work'}`}
+                        >
+                            {space === 'home' ? (
+                                <House size={13} aria-hidden="true" />
+                            ) : (
+                                <Briefcase size={13} aria-hidden="true" />
+                            )}
+                        </span>
                         <span className="wb-view-title">{title}</span>
                         {selectedTag && (
                             <button

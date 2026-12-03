@@ -4070,6 +4070,9 @@ div.markdown-task-text {
 .wb-mobile-menu {
     display: none;
 }
+.wb-mobile-space {
+    display: none;
+}
 .wb-notice {
     min-height: 38px;
     padding: 8px 14px;
@@ -4743,7 +4746,13 @@ div.markdown-task-text {
     line-height: 1;
 }
 :is(.wb-reader-task, .entry-dialog) .task-list-item > .contains-task-list {
-    grid-column: 2;
+    grid-column: 1 / -1;
+    margin-top: 5px;
+}
+:is(.wb-reader-task, .entry-dialog) .markdown-body .task-list-item > .contains-task-list > .task-list-item {
+    padding-block: 4px;
+    padding-left: 0;
+    font-size: calc(13px * var(--wb-reader-font-scale, 1));
 }
 
 /* Reader inline / margin note commentary (matches Option 3 concept) */
@@ -5057,6 +5066,18 @@ div.markdown-task-text {
     }
     .wb-mobile-menu {
         display: inline-grid;
+    }
+    .wb-mobile-space {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        padding: 4px;
+        border-radius: 5px;
+        color: var(--muted);
+        background: var(--hover);
     }
     .wb-workspace {
         min-width: 0;

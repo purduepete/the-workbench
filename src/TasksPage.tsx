@@ -198,6 +198,12 @@ export function TaskDialog({
                     required
                     maxLength={taskLimits.title}
                     defaultValue={initialTitle}
+                    onKeyDown={(event) => {
+                        if (!task && event.key === 'Tab' && !event.shiftKey) {
+                            event.preventDefault();
+                            bodyRef.current?.focus();
+                        }
+                    }}
                 />
                 <div className="editor-chips">
                     {!fixedCategory && (
