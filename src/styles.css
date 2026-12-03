@@ -4746,12 +4746,11 @@ div.markdown-task-text {
     line-height: 1;
 }
 :is(.wb-reader-task, .entry-dialog) .task-list-item > .contains-task-list {
-    grid-column: 1 / -1;
+    grid-column: 2;
     margin-top: 5px;
 }
 :is(.wb-reader-task, .entry-dialog) .markdown-body .task-list-item > .contains-task-list > .task-list-item {
     padding-block: 4px;
-    padding-left: 0;
     font-size: calc(13px * var(--wb-reader-font-scale, 1));
 }
 
@@ -5066,6 +5065,7 @@ div.markdown-task-text {
     }
     .wb-mobile-menu {
         display: inline-grid;
+        margin-right: -5px;
     }
     .wb-mobile-space {
         display: inline-flex;
@@ -5078,6 +5078,23 @@ div.markdown-task-text {
         border-radius: 5px;
         color: var(--muted);
         background: var(--hover);
+    }
+    .select-trigger.wb-mobile-space {
+        min-width: 26px;
+        min-height: 26px;
+        border: 0;
+        cursor: pointer;
+    }
+    .wb-mobile-space .select-label,
+    .wb-mobile-space .select-chevron {
+        display: none;
+    }
+    .wb-mobile-space > svg:first-child {
+        width: 13px;
+        height: 13px;
+    }
+    .wb-rail .wb-space-select {
+        display: none;
     }
     .wb-workspace {
         min-width: 0;
@@ -5209,6 +5226,9 @@ div.markdown-task-text {
     }
 }
 @media (max-width: 400px) {
+    .wb-mobile-menu {
+        margin-right: -5px;
+    }
     .wb-view-title {
         max-width: 90px;
         overflow: hidden;
@@ -5239,6 +5259,11 @@ div.markdown-task-text {
     }
     .wb-primary-button {
         padding-inline: 8px;
+    }
+}
+@media (pointer: coarse) and (max-width: 900px) {
+    .wb-mobile-menu {
+        margin-right: -11px;
     }
 }
 @media (pointer: coarse) {

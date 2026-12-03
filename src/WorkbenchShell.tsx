@@ -1471,17 +1471,21 @@ export function WorkbenchShell({
                         >
                             <Menu size={18} />
                         </button>
-                        <span
+                        <SelectField
+                            ariaLabel="Space"
                             className="wb-mobile-space"
-                            role="img"
-                            aria-label={`Active space: ${space === 'home' ? 'Home' : 'Work'}`}
-                        >
-                            {space === 'home' ? (
-                                <House size={13} aria-hidden="true" />
-                            ) : (
-                                <Briefcase size={13} aria-hidden="true" />
-                            )}
-                        </span>
+                            icon={space === 'home' ? House : Briefcase}
+                            minPanelWidth={120}
+                            value={space}
+                            options={[
+                                { value: 'home', label: 'Home', icon: House },
+                                { value: 'work', label: 'Work', icon: Briefcase },
+                            ]}
+                            onChange={(value) => {
+                                if (value !== 'home' && value !== 'work') return;
+                                changeSpace(value);
+                            }}
+                        />
                         <span className="wb-view-title">{title}</span>
                         {selectedTag && (
                             <button

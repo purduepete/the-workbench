@@ -1,15 +1,4 @@
-import {
-    chooseSpace,
-    detailsField,
-    expect,
-    openNewEntry,
-    openRail,
-    rail,
-    reader,
-    saveEntry,
-    test,
-    titleField,
-} from './fixtures';
+import { detailsField, expect, openNewEntry, openRail, rail, reader, saveEntry, test, titleField } from './fixtures';
 
 test('Tab from a new task title focuses Details', async ({ page }) => {
     await page.goto('/notes');
@@ -46,23 +35,33 @@ test('nested task checklist items are smaller and spaced below their parent', as
         .evaluate((item) => item.getBoundingClientRect().left);
 
     expect(childFontSize).toBeLessThan(parentFontSize);
-    expect(childCircleLeft).toBe(parentCircleLeft);
+    expect(childCircleLeft - parentCircleLeft).toBe(30);
     await expect(parent.locator(':scope > .contains-task-list')).toHaveCSS('margin-top', '5px');
 });
 
-test('mobile topbar shows the active space icon while keeping the rail selector', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/notes');
-    await chooseSpace(page, 'Home');
-    const activeSpace = page.locator('.wb-topbar .wb-mobile-space');
-    await expect(activeSpace).toHaveText('');
-    await expect(activeSpace).toHaveAttribute('role', 'img');
-    await expect(activeSpace).toHaveAttribute('aria-label', 'Active space: Home');
+test.describe('mobile topbar', () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-    await chooseSpace(page, 'Work');
+    test('switches spaces from the topbar and hides the duplicate rail selector', async ({ page }) => {
+        await page.goto('/notes');
+        const activeSpace = page.locator('.wb-topbar .wb-mobile-space');
+        await activeSpace.click();
+        await page.getByRole('option', { name: 'Home', exact: true }).click();
+        await expect(activeSpace).toHaveAccessibleName('Space: Home');
+        const [menuIcon, spaceIcon, viewTitle] = await Promise.all([
+            page.locator('.wb-mobile-menu svg').boundingBox(),
+            activeSpace.locator('svg').first().boundingBox(),
+            page.locator('.wb-view-title').boundingBox(),
+        ]);
+        if (!menuIcon || !spaceIcon || !viewTitle) throw new Error('Mobile topbar elements are missing.');
+        const menuToSpaceGap = spaceIcon.x - (menuIcon.x + menuIcon.width);
+        const spaceToTitleGap = viewTitle.x - (spaceIcon.x + spaceIcon.width);
+        expect(Math.abs(menuToSpaceGap - spaceToTitleGap)).toBeLessThan(1);
 
-    await expect(activeSpace).toHaveText('');
-    await expect(activeSpace).toHaveAttribute('aria-label', 'Active space: Work');
-    await openRail(page);
-    await expect(rail(page).getByRole('button', { name: 'Space: Work' })).toBeVisible();
+        await activeSpace.click();
+        await page.getByRole('option', { name: 'Work', exact: true }).click();
+        await expect(activeSpace).toHaveAccessibleName('Space: Work');
+        await openRail(page);
+        await expect(rail(page).getByRole('button', { name: /^Space:/ })).toHaveCount(0);
+    });
 });

@@ -50,8 +50,18 @@ export async function closeRail(page: Page) {
 export const entryDialog = (page: Page, heading?: string) =>
     page.getByRole('dialog', heading ? { name: heading, exact: true } : undefined);
 
-/** Picks Home or Work in the rail's Space selector (solutions exist only in Home). */
+/** Picks Home or Work from the mobile top bar or desktop rail selector. */
 export async function chooseSpace(page: Page, space: Space) {
+    const mobileTrigger = page.locator('.wb-topbar .wb-mobile-space');
+    if (await mobileTrigger.isVisible()) {
+        if ((await mobileTrigger.getAttribute('aria-label')) !== `Space: ${space}`) {
+            await mobileTrigger.click();
+            await page.getByRole('option', { name: space, exact: true }).click();
+            await expect(mobileTrigger).toHaveAccessibleName(`Space: ${space}`);
+        }
+        return;
+    }
+
     await openRail(page);
     const trigger = rail(page).getByRole('button', { name: /^Space: / });
     if ((await trigger.getAttribute('aria-label')) !== `Space: ${space}`) {
