@@ -482,11 +482,9 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByLabel('Reader actions').getByRole('button', { name: 'Archive', exact: true }).click();
     await openView(page, 'Archived');
-    // Archived groups start collapsed; this solution has no link, so it sits under Unassigned.
-    await page
-        .locator('.wb-list')
-        .getByRole('button', { name: /^Unassigned(\s|$)/, expanded: false })
-        .click();
+    // Archived groups may already be expanded when the calendar filter is active.
+    const unassigned = page.locator('.wb-list').getByRole('button', { name: /^Unassigned(\s|$)/ });
+    if ((await unassigned.getAttribute('aria-expanded')) === 'false') await unassigned.click();
     await openEntry(page, 'Reading nook plan');
     await expect(reader(page).getByRole('heading', { name: 'Reading nook plan', exact: true })).toBeVisible();
     await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();

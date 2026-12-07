@@ -1,10 +1,12 @@
 import {
     addTags,
     chooseSpace,
+    clearDateFilter,
     closeDialog,
     detailsField,
     entryDialog,
     expect,
+    monthHeaderPattern,
     openEntry,
     openEntryEditor,
     openNewEntry,
@@ -15,13 +17,81 @@ import {
     titleField,
 } from './fixtures';
 import type { Locator, Page } from './fixtures';
-import { formatEntryDate, localDateKey, weekStart } from '../src/journal';
+import { formatEntryDate, localDateKey } from '../src/journal';
 
 /** Opens the notes page and waits for its header, so the phone rail helpers never race the first render. */
 async function gotoNotes(page: Page) {
     await page.goto('/notes');
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 }
+
+test('calendar filters an inclusive range and preserves global notes', async ({ page }) => {
+    await gotoNotes(page);
+    await chooseSpace(page, 'Home');
+    const now = new Date();
+    const dates = [-1, 0, 1].map((offset) => {
+        const date = new Date(now);
+        date.setDate(date.getDate() + offset);
+        return localDateKey(date);
+    });
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const titles = dates.map((_, index) => `Calendar ${suffix} ${index}`);
+    for (const [index, entryDate] of dates.entries()) {
+        const response = await page.request.post('/api/journal/mutations', {
+            headers: { Origin: new URL(page.url()).origin },
+            data: {
+                kind: 'save',
+                mutationId: crypto.randomUUID(),
+                id: crypto.randomUUID(),
+                entryDate,
+                baseVersion: 0,
+                title: titles[index],
+                body: titles[index],
+                tags: [],
+                category: 'home',
+                updatedAt: now.toISOString(),
+                editedLabel: '01/01/2026 12:00',
+            },
+        });
+        expect(response.ok()).toBe(true);
+    }
+    const globalTitle = `Calendar global ${suffix}`;
+    const globalResponse = await page.request.post('/api/global-notes/mutations', {
+        headers: { Origin: new URL(page.url()).origin },
+        data: {
+            kind: 'save',
+            mutationId: crypto.randomUUID(),
+            id: crypto.randomUUID(),
+            baseVersion: 0,
+            title: globalTitle,
+            body: globalTitle,
+            tags: [],
+            updatedAt: now.toISOString(),
+            editedLabel: '01/01/2026 12:00',
+        },
+    });
+    expect(globalResponse.ok()).toBe(true);
+    await page.reload();
+    const railCalendar = page.getByRole('region', { name: 'Filter by date' });
+    const day = (date: string) => railCalendar.locator(`[data-day="${date}"]`);
+    const entry = (title: string) => page.getByRole('button', { name: `Edit ${title}`, exact: true });
+
+    await expect(day(dates[1])).toHaveAttribute('aria-pressed', 'true');
+    await expect(day(dates[0])).toHaveAttribute('aria-label', /, [1-9]\d* entr(?:y|ies)$/);
+    await expect(entry(titles[0])).toHaveCount(0);
+    await expect(entry(titles[1])).toBeVisible();
+    await expect(entry(titles[2])).toHaveCount(0);
+    await expect(entry(globalTitle)).toBeVisible();
+
+    await day(dates[0]).click();
+    await day(dates[2]).click({ modifiers: ['Shift'] });
+    for (const date of dates) await expect(day(date)).toHaveAttribute('aria-pressed', 'true');
+    for (const title of titles) await expect(entry(title)).toBeVisible();
+    await expect(railCalendar.locator('.wb-calendar-summary')).toContainText('3 days');
+    await expect(entry(globalTitle)).toBeVisible();
+    await railCalendar.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(railCalendar.locator('.wb-calendar-summary')).toHaveCount(0);
+});
 
 test('reader font size scales, persists, resets and stops at its limits', async ({ page }) => {
     await page.goto('/tasks');
@@ -88,6 +158,10 @@ test('same-day note order syncs to another browser and title opens the editor', 
     await handle.focus();
     await page.keyboard.press('Space');
     await expect(handle).toHaveAttribute('aria-pressed', 'true');
+    // Let dnd-kit measure the sortable rows before sending the next key.
+    await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    );
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('status').filter({ hasText: ids[0] })).toBeVisible();
     await page.keyboard.press('Space');
@@ -229,10 +303,14 @@ test('Everything orders the same date by type before update time', async ({ page
     }
 });
 
-test('month sections stay open independently while weeks remain an accordion', async ({ page }) => {
+test('month sections open and close independently', async ({ page }) => {
     await gotoNotes(page);
     const now = new Date();
-    const dates = [localDateKey(now), localDateKey(new Date(now.getFullYear(), now.getMonth() - 1, 15, 12))];
+    const months = [
+        new Date(now.getFullYear(), now.getMonth() - 1, 15, 12),
+        new Date(now.getFullYear(), now.getMonth() - 2, 15, 12),
+    ];
+    const dates = months.map(localDateKey);
     const ids = dates.map(() => crypto.randomUUID());
     for (const [index, date] of dates.entries()) {
         const response = await page.request.post('/api/journal/mutations', {
@@ -256,19 +334,15 @@ test('month sections stay open independently while weeks remain an accordion', a
     await page.reload();
     await chooseSpace(page, 'Home');
     await openView(page, 'Daily Notes');
-    const current = page.getByRole('button', { name: /^This month(\s|$)/ });
-    const previous = page.getByRole('button', { name: /^Last month(\s|$)/ });
+    await clearDateFilter(page);
+    const current = page.getByRole('button', { name: monthHeaderPattern(months[0]) });
+    const previous = page.getByRole('button', { name: monthHeaderPattern(months[1]) });
     if ((await current.getAttribute('aria-expanded')) !== 'true') await current.click();
     if ((await previous.getAttribute('aria-expanded')) !== 'true') await previous.click();
     await expect(current).toHaveAttribute('aria-expanded', 'true');
     await expect(previous).toHaveAttribute('aria-expanded', 'true');
-    const currentWeek = current.locator('..').locator('.wb-week-header').first();
-    const previousWeek = previous.locator('..').locator('.wb-week-header').first();
-    if ((await currentWeek.getAttribute('aria-expanded')) !== 'true') await currentWeek.click();
-    if ((await previousWeek.getAttribute('aria-expanded')) !== 'true') await previousWeek.click();
-    await expect(currentWeek).toHaveAttribute('aria-expanded', 'false');
-    await expect(previousWeek).toHaveAttribute('aria-expanded', 'true');
-    await expect(current).toHaveAttribute('aria-expanded', 'true');
+    await current.click();
+    await expect(current).toHaveAttribute('aria-expanded', 'false');
     await expect(previous).toHaveAttribute('aria-expanded', 'true');
     for (const [index, entryDate] of dates.entries()) {
         const response = await page.request.post('/api/journal/mutations', {
@@ -441,7 +515,6 @@ for (const theme of ['midnight', 'light']) {
         await addTags(dialog, 'health', 'Family');
         await saveEntry(page);
         await expect(page.getByRole('button', { name: `Edit ${body}`, exact: true })).toBeVisible();
-        await expect(page.locator('section.wb-week-group').first()).toBeVisible();
         await expect(page.locator('.local-badge')).toHaveText('Synced');
 
         await page.reload();
@@ -456,8 +529,7 @@ test('the Date field picks the day for a new note and a saved note keeps its dat
     await page.goto('/notes');
     // The phone rail opens from this button; wait for it so the helper does not race the first render.
     await expect(page.getByRole('button', { name: 'Open navigation', exact: true })).toBeVisible();
-    // Pick yesterday, or tomorrow on the 1st, so the day stays in this month. A day in another month gets its own
-    // group and would leave the current week's group collapsed for other tests.
+    // Pick yesterday, or tomorrow on the 1st, so the day stays in this month's group.
     const now = new Date();
     const todayKey = localDateKey(now);
     const todayLabel = formatEntryDate(todayKey);
@@ -493,7 +565,8 @@ test('the Date field picks the day for a new note and a saved note keeps its dat
     await detailsField(dialog).fill('Date chip entry');
     await saveEntry(page);
 
-    // A saved note shows its date without letting it change. Search opens every group, so an older week shows too.
+    // A saved note shows its date without letting it change.
+    await clearDateFilter(page);
     await page.getByRole('searchbox', { name: 'Search Daily Notes', exact: true }).fill('Date chip entry');
     await openEntry(page, 'Date chip entry');
     await expect(reader(page).getByRole('paragraph').filter({ hasText: 'Date chip entry' })).toBeVisible();
@@ -1068,7 +1141,9 @@ for (const { theme, width } of [
     { theme: 'midnight', width: 1280 },
     { theme: 'light', width: 390 },
 ]) {
-    test(`week groups work as an accordion and the global group collapses on its own in ${theme}`, async ({ page }) => {
+    test(`dated entries list under their months and the global group collapses on its own in ${theme}`, async ({
+        page,
+    }) => {
         await page.addInitScript((value) => localStorage.setItem('the-workbench.theme-preference', value), theme);
         await page.setViewportSize({ width, height: 844 });
         await gotoNotes(page);
@@ -1134,33 +1209,14 @@ for (const { theme, width } of [
         await chooseSpace(page, 'Home');
         await openView(page, 'Daily Notes');
 
-        // Week headers are named by their first day, such as "Nov 30 – Dec 6", so match on that start date.
-        const weekToggle = (date: Date) => {
-            const [year, month, day] = weekStart(dateKey(date)).split('-').map(Number);
-            const start = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-                new Date(year, month - 1, day, 12)
-            );
-            return page.locator('.wb-week-header').filter({ hasText: new RegExp(`^${start}(?!\\d)`) });
-        };
         const recentRow = page.locator('.wb-list-row', { hasText: recentBody });
         const olderRow = page.locator('.wb-list-row', { hasText: olderBody });
-        const recentToggle = weekToggle(now);
-        const olderToggle = weekToggle(previous);
-
         await expect(recentRow).toBeVisible();
-        await expect(olderRow).toBeHidden();
-        await expect(recentToggle).toHaveAttribute('aria-expanded', 'true');
-        // A week that falls in last month sits under a month header, which starts collapsed.
-        if (!(await olderToggle.isVisible())) await page.getByRole('button', { name: /^Last month(\s|$)/ }).click();
-        await expect(olderToggle).toHaveAttribute('aria-expanded', 'false');
-        // Weeks work as an accordion: opening one week closes the others.
-        await olderToggle.click();
+        await expect(olderRow).toHaveCount(0);
+        await clearDateFilter(page);
+        const olderHeader = page.getByRole('button', { name: monthHeaderPattern(previous) });
+        if ((await olderHeader.getAttribute('aria-expanded')) !== 'true') await olderHeader.click();
         await expect(olderRow).toBeVisible();
-        await expect(recentRow).toBeHidden();
-        await expect(olderToggle).toHaveAttribute('aria-expanded', 'true');
-        await olderToggle.press('Enter');
-        await expect(olderRow).toBeHidden();
-        await expect(olderToggle).toHaveAttribute('aria-expanded', 'false');
 
         // The global group sits in the Global view and collapses on its own header.
         await openView(page, 'Global');

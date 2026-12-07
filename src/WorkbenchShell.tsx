@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
+    AlignLeft,
     Archive,
     ArchiveRestore,
     Boxes,
@@ -47,10 +48,12 @@ import type { Solution } from '../shared/contracts';
 import type { NoteComment } from './commentsSync';
 import { commentaryId, sectionKey, sectionKeys, WHOLE_NOTE } from './commentary';
 import type { GlobalNote } from './globalNotesSync';
-import { formatEntryDate, localDateKey, noteHeading, weekStart } from './journal';
+import { formatEntryDate, localDateKey, noteHeading } from './journal';
 import type { JournalEntry } from './journal';
 import { GithubIssueActions, IssueMetaLink } from './GithubIssue';
 import { EntryDialog } from './EntryDialog';
+import { RailCalendar } from './RailCalendar';
+import type { DateRange } from './RailCalendar';
 import type { EntryTarget, EntryType } from './EntryDialog';
 import { SolutionsDialog } from './IdeasPage';
 import type { IdeaInput } from './IdeasPage';
@@ -190,29 +193,17 @@ function shortDate(value: string) {
 }
 function monthLabel(value: string) {
     const [year, month] = value.split('-').map(Number);
-    const now = new Date();
-    const currentMonth = localDateKey().slice(0, 7);
-    const previousMonth = localDateKey(new Date(now.getFullYear(), now.getMonth() - 1, 1, 12)).slice(0, 7);
-    if (value === currentMonth) return 'This month';
-    if (value === previousMonth) return 'Last month';
     return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(
         new Date(year, month - 1, 1, 12)
     );
 }
-function weekGroup(date: string) {
-    return `week:${date.slice(0, 7)}:${weekStart(date)}`;
+function monthGroup(date: string) {
+    return `month:${date.slice(0, 7)}`;
 }
-function weekLabel(start: string) {
-    if (start === 'evergreen') return 'Global & Pinned';
-    const [year, month, day] = start.split('-').map(Number);
-    const first = new Date(year, month - 1, day, 12);
-    const last = new Date(year, month - 1, day + 6, 12);
-    const a = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(first);
-    const b = new Intl.DateTimeFormat(undefined, {
-        month: first.getMonth() === last.getMonth() ? undefined : 'short',
-        day: 'numeric',
-    }).format(last);
-    return `${a} – ${b}`;
+
+function recentCutoff(today: string) {
+    const [year, month, day] = today.split('-').map(Number);
+    return localDateKey(new Date(year, month - 1, day - 4, 12));
 }
 function dotClass(item: Selected) {
     if (item.type === 'idea') return 'wb-dot-idea';
@@ -652,6 +643,12 @@ export function WorkbenchShell({
     const [hideDoneIdeas, setHideDoneIdeas] = useState(false);
     const [railOpen, setRailOpen] = useState(false);
     const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
+    const [today, setToday] = useState(() => localDateKey());
+    const [dateRange, setDateRange] = useState<DateRange | null>(() => {
+        const date = localDateKey();
+        return { start: date, end: date, anchor: date };
+    });
+    const [showPreviews, setShowPreviews] = useState(false);
     const [editing, setEditing] = useState<EntryTarget | null>(null);
     const [taskActionError, setTaskActionError] = useState<string | null>(null);
     const [managingSolutions, setManagingSolutions] = useState(false);
@@ -709,6 +706,22 @@ export function WorkbenchShell({
         selected?.type === 'task' ? countMarkdownTasks(selected.value.body) : { checked: 0, total: 0 };
     useSearchHighlight(listRef, query, '.wb-list-row, .wb-task-row');
     useSearchHighlight(readerRef, query, '.wb-reader-body');
+    useEffect(() => {
+        let timer: number;
+        const update = () => {
+            const now = new Date();
+            setToday(localDateKey(now));
+            const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+            window.clearTimeout(timer);
+            timer = window.setTimeout(update, midnight.getTime() - now.getTime() + 100);
+        };
+        update();
+        document.addEventListener('visibilitychange', update);
+        return () => {
+            window.clearTimeout(timer);
+            document.removeEventListener('visibilitychange', update);
+        };
+    }, []);
     useEffect(() => store(STORAGE.rail, String(Math.round(railWidth))), [railWidth]);
     useEffect(() => store(STORAGE.reader, String(Math.round(readerWidth))), [readerWidth]);
     useEffect(() => store(STORAGE.readerFontSize, String(readerFontSize)), [readerFontSize]);
@@ -862,7 +875,7 @@ export function WorkbenchShell({
         setGroupOverrides({});
         if (value === 'work' && (view === 'ideas' || view === 'archive' || view === 'pinned')) chooseView('everything');
     };
-    const datedItems: ListItem[] = (() => {
+    const matchingItems: ListItem[] = (() => {
         const notes = (view === 'everything' || view === 'daily' ? activeEntries : []).map((entry): ListItem => ({
             type: 'daily',
             value: entry,
@@ -870,7 +883,7 @@ export function WorkbenchShell({
             title: noteHeading(entry),
             body: entry.body,
             tags: entry.tags,
-            group: weekGroup(entry.entryDate),
+            group: monthGroup(entry.entryDate),
         }));
         const globals =
             view === 'everything' || view === 'global'
@@ -911,7 +924,7 @@ export function WorkbenchShell({
                                       ? `archive:${idea.solution ?? ''}`
                                       : idea.pinned
                                         ? 'evergreen'
-                                        : weekGroup(date),
+                                        : monthGroup(date),
                           };
                       })
                 : [];
@@ -926,7 +939,7 @@ export function WorkbenchShell({
                           title: task.title,
                           body: task.body,
                           tags: [],
-                          group: task.taskDate ? weekGroup(task.taskDate) : 'undated',
+                          group: task.taskDate ? monthGroup(task.taskDate) : 'undated',
                       }))
                 : [];
         const needle = query.trim().toLocaleLowerCase();
@@ -961,6 +974,9 @@ export function WorkbenchShell({
         }
         return sorted;
     })();
+    const matchesDate = (date: string | null) =>
+        !date || !dateRange || (date >= dateRange.start && date <= dateRange.end);
+    const datedItems = matchingItems.filter((item) => matchesDate(item.date));
     useEffect(() => {
         if (
             view === 'tasks' ||
@@ -989,13 +1005,55 @@ export function WorkbenchShell({
             a === 'evergreen' ? -1 : b === 'evergreen' ? 1 : b.localeCompare(a)
         );
     })();
-    const visibleTasks = spaceTasks.filter(
+    const matchingTasks = spaceTasks.filter(
         (task) =>
             (!hideCompleted || !task.completed) &&
             (view !== 'undated' || task.taskDate === null) &&
+            !selectedTag &&
             (!query.trim() ||
                 `${task.title} ${task.body}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     );
+    const visibleTasks = matchingTasks.filter((task) => matchesDate(task.taskDate));
+    const cutoff = recentCutoff(today);
+    const dateCounts = new Map<string, number>();
+    const dates =
+        view === 'tasks' || view === 'undated'
+            ? matchingTasks.map((task) => task.taskDate)
+            : matchingItems.map((item) => item.date);
+    for (const date of dates) {
+        if (date) dateCounts.set(date, (dateCounts.get(date) ?? 0) + 1);
+    }
+    const selectDate = (date: string, extend: boolean) => {
+        setDateRange((current) => {
+            const anchor = extend && current ? current.anchor : date;
+            return { anchor, start: anchor < date ? anchor : date, end: anchor > date ? anchor : date };
+        });
+        setGroupOverrides({});
+    };
+    useEffect(() => {
+        if (!selected || !listReady || ((view === 'tasks' || view === 'undated') && !tasks.ready)) return;
+        if (
+            selected.type === 'task' &&
+            hideCompleted &&
+            spaceTasks.some(
+                (task) =>
+                    task.id === selected.value.id &&
+                    task.completed &&
+                    (!task.taskDate ||
+                        !dateRange ||
+                        (task.taskDate >= dateRange.start && task.taskDate <= dateRange.end))
+            )
+        )
+            return;
+        const included =
+            view === 'tasks' || view === 'undated'
+                ? selected.type === 'task' && visibleTasks.some((task) => task.id === selected.value.id)
+                : datedItems.some((item) => item.type === selected.type && item.value.id === selected.value.id);
+        if (!included) {
+            const timer = window.setTimeout(() => setSelected(null), 0);
+            return () => window.clearTimeout(timer);
+        }
+    }, [selected, listReady, tasks.ready, view, visibleTasks, datedItems, hideCompleted, spaceTasks, dateRange]);
     useEffect(() => {
         if (
             (view !== 'tasks' && view !== 'undated') ||
@@ -1355,7 +1413,16 @@ export function WorkbenchShell({
                             onClick={() => chooseView('pinned')}
                         />
                     )}
-                    <div role="separator" className="wb-rail-divider" />
+                    {space === 'home' && (
+                        <RailItem
+                            label="Archived"
+                            count={archivedIdeas.length}
+                            active={view === 'archive'}
+                            icon={<Archive size={14} />}
+                            onClick={() => chooseView('archive')}
+                        />
+                    )}
+                    {space === 'home' && <div role="separator" className="wb-rail-divider" />}
                     {space === 'home' && <div className="wb-rail-section">Solutions</div>}
                     {space === 'home' &&
                         solutionGroups.map((sol) => (
@@ -1369,6 +1436,7 @@ export function WorkbenchShell({
                                 onClick={() => chooseView('ideas', sol.id)}
                             />
                         ))}
+                    <div role="separator" className="wb-rail-divider" />
                     <div className="wb-rail-section">Tags</div>
                     <div className="wb-tag-cloud">
                         {tags.map((tag) => (
@@ -1388,18 +1456,17 @@ export function WorkbenchShell({
                             </button>
                         ))}
                     </div>
-                    {space === 'home' && (
-                        <>
-                            <div role="separator" className="wb-rail-divider" />
-                            <RailItem
-                                label="Archived"
-                                count={archivedIdeas.length}
-                                active={view === 'archive'}
-                                icon={<Archive size={14} />}
-                                onClick={() => chooseView('archive')}
-                            />
-                        </>
-                    )}
+                    <div role="separator" className="wb-rail-divider" />
+                    <RailCalendar
+                        today={today}
+                        range={dateRange}
+                        counts={dateCounts}
+                        onSelect={selectDate}
+                        onClear={() => {
+                            setDateRange(null);
+                            setGroupOverrides({});
+                        }}
+                    />
                 </nav>
                 <div className="wb-rail-footer">
                     <div className="wb-brand-tools">
@@ -1546,11 +1613,28 @@ export function WorkbenchShell({
                                 }}
                             />
                         </label>
+                        <button
+                            className="wb-preview-toggle"
+                            type="button"
+                            aria-label="Previews"
+                            aria-pressed={showPreviews}
+                            onClick={() => setShowPreviews((current) => !current)}
+                        >
+                            <AlignLeft size={14} aria-hidden="true" />
+                            <span className="wb-preview-label">Previews</span>
+                        </button>
                         <button className="wb-primary-button" type="button" onClick={openNew}>
                             <Plus size={15} /> New
                         </button>
                     </div>
                 </header>
+                {dateRange && view !== 'global' && view !== 'undated' && (
+                    <div className="wb-date-message" role="status">
+                        {dateRange.start === dateRange.end
+                            ? `Dated entries: ${formatEntryDate(dateRange.start)}.`
+                            : `Dated entries: ${formatEntryDate(dateRange.start)} – ${formatEntryDate(dateRange.end)} (inclusive).`}
+                    </div>
+                )}
                 {notice && (
                     <div className="wb-notice" role="alert">
                         <span>{notice}</span>
@@ -1567,7 +1651,7 @@ export function WorkbenchShell({
                         </button>
                     </div>
                 )}
-                <div className="wb-list" ref={listRef}>
+                <div className="wb-list" ref={listRef} data-mixed={view === 'everything' || undefined}>
                     {view === 'tasks' || view === 'undated' ? (
                         <TaskList
                             tasks={visibleTasks}
@@ -1576,6 +1660,9 @@ export function WorkbenchShell({
                             selectedId={selected?.type === 'task' ? selected.value.id : null}
                             onShowCompleted={() => setHideCompleted(false)}
                             searchActive={Boolean(query.trim())}
+                            cutoff={cutoff}
+                            rangeActive={Boolean(dateRange)}
+                            showPreviews={showPreviews}
                             groupOverrides={groupOverrides}
                             setGroupOverrides={setGroupOverrides}
                             onToggle={toggleTask}
@@ -1612,8 +1699,15 @@ export function WorkbenchShell({
                                         onChange={(title) => setColumns((current) => ({ ...current, title }))}
                                     />
                                 </div>
+                                {view === 'everything' && (
+                                    <div>
+                                        <span className="wb-column-label">Type</span>
+                                    </div>
+                                )}
                                 <div>
-                                    <span className="wb-column-label">Preview</span>
+                                    <span className="wb-column-label">
+                                        {view === 'archive' ? 'Tags' : 'Solution / Tag'}
+                                    </span>
                                     <ColumnHandle
                                         name="tags"
                                         value={columns.tags}
@@ -1622,75 +1716,66 @@ export function WorkbenchShell({
                                         onChange={(tags) => setColumns((current) => ({ ...current, tags }))}
                                     />
                                 </div>
-                                <div>
-                                    <span className="wb-column-label">
-                                        {view === 'archive' ? 'Tags' : 'Solution / Tag'}
-                                    </span>
-                                </div>
                             </div>
                             {(() => {
-                                const weekGroups = groups.filter(([key]) => key.startsWith('week:'));
-                                const firstWeekGroup = weekGroups[0]?.[0];
-                                const months = [...new Set(weekGroups.map(([key]) => key.slice(5, 12)))];
-                                const expandMatches = Boolean(query.trim() || selectedTag);
+                                const monthGroups = groups.filter(([key]) => key.startsWith('month:'));
+                                const expandMatches = Boolean(query.trim() || selectedTag || dateRange);
                                 const renderGroup = ([group, items]: [string, ListItem[]]) => {
-                                    const isWeek = group.startsWith('week:');
-                                    const isPriorWeek = isWeek && group !== firstWeekGroup;
-                                    const expanded =
-                                        groupOverrides[group] ??
-                                        (expandMatches || (view !== 'archive' && !isPriorWeek));
+                                    const isMonth = group.startsWith('month:');
+                                    const expanded = groupOverrides[group] ?? (expandMatches || view !== 'archive');
                                     const label =
                                         group === 'undated'
                                             ? 'No date'
                                             : view === 'archive'
                                               ? (solutionName(solutionsState.solutions, group.slice(8)) ?? 'Unassigned')
-                                              : weekLabel(isWeek ? group.slice(13) : group);
-                                    const siblings = isWeek
-                                        ? weekGroups
-                                        : view === 'archive'
-                                          ? groups.filter(([key]) => !key.startsWith('week:'))
-                                          : [];
+                                              : group === 'evergreen'
+                                                ? 'Global & Pinned'
+                                                : monthLabel(group.slice(6));
+                                    const siblings =
+                                        view === 'archive' ? groups.filter(([key]) => !key.startsWith('month:')) : [];
                                     return (
                                         <section
                                             key={group}
                                             className={
-                                                isWeek
-                                                    ? 'wb-week-group'
+                                                isMonth
+                                                    ? 'wb-month-rows'
                                                     : group === 'evergreen'
                                                       ? 'wb-evergreen-group'
                                                       : undefined
                                             }
                                             aria-label={label}
                                         >
-                                            <button
-                                                type="button"
-                                                className={`wb-group-header${isWeek ? ' wb-week-header' : ''}`}
-                                                aria-expanded={expanded}
-                                                onClick={() =>
-                                                    setGroupOverrides((current) =>
-                                                        expanded
-                                                            ? { ...current, [group]: false }
-                                                            : {
-                                                                  ...current,
-                                                                  ...Object.fromEntries(
-                                                                      siblings.map(([key]) => [key, false])
-                                                                  ),
-                                                                  [group]: true,
-                                                              }
-                                                    )
-                                                }
-                                            >
-                                                <span className="wb-group-label">
-                                                    {expanded ? (
-                                                        <ChevronDown size={13} aria-hidden="true" />
-                                                    ) : (
-                                                        <ChevronRight size={13} aria-hidden="true" />
-                                                    )}
-                                                    <span>{label}</span>
-                                                </span>
-                                                <span>{items.length}</span>
-                                            </button>
-                                            {expanded && (
+                                            {!isMonth && (
+                                                <button
+                                                    type="button"
+                                                    className="wb-group-header"
+                                                    aria-expanded={expanded}
+                                                    onClick={() =>
+                                                        setGroupOverrides((current) =>
+                                                            expanded
+                                                                ? { ...current, [group]: false }
+                                                                : {
+                                                                      ...current,
+                                                                      ...Object.fromEntries(
+                                                                          siblings.map(([key]) => [key, false])
+                                                                      ),
+                                                                      [group]: true,
+                                                                  }
+                                                        )
+                                                    }
+                                                >
+                                                    <span className="wb-group-label">
+                                                        {expanded ? (
+                                                            <ChevronDown size={13} aria-hidden="true" />
+                                                        ) : (
+                                                            <ChevronRight size={13} aria-hidden="true" />
+                                                        )}
+                                                        <span>{label}</span>
+                                                    </span>
+                                                    <span>{items.length}</span>
+                                                </button>
+                                            )}
+                                            {(isMonth || expanded) && (
                                                 <DndContext
                                                     sensors={noteSensors}
                                                     collisionDetection={closestCenter}
@@ -1752,6 +1837,7 @@ export function WorkbenchShell({
                                                             const row = (
                                                                 <div
                                                                     className="wb-list-row"
+                                                                    data-entry-date={item.date || undefined}
                                                                     data-day-end={
                                                                         !next || next.date !== item.date || undefined
                                                                     }
@@ -1778,27 +1864,38 @@ export function WorkbenchShell({
                                                                     </span>
                                                                     <span className="wb-cell-title">
                                                                         <i className={`wb-dot ${dotClass(item)}`} />
-                                                                        <button
-                                                                            className="wb-list-edit-title"
-                                                                            type="button"
-                                                                            aria-label={`Edit ${item.title}`}
-                                                                            onClick={() => {
-                                                                                setSelected(item);
-                                                                                setReaderClosed(false);
-                                                                                openEdit(item);
-                                                                            }}
-                                                                        >
-                                                                            {item.title}
-                                                                        </button>
-                                                                    </span>
-                                                                    <span className="wb-cell-preview">
-                                                                        {previewText(item.body) || '—'}
-                                                                    </span>
-                                                                    <span className="wb-cell-badges">
-                                                                        {view === 'everything' &&
-                                                                            item.type === 'task' && (
-                                                                                <span className="pill-meta">task</span>
+                                                                        <span className="wb-title-content">
+                                                                            <button
+                                                                                className="wb-list-edit-title"
+                                                                                type="button"
+                                                                                aria-label={`Edit ${item.title}`}
+                                                                                onClick={() => {
+                                                                                    setSelected(item);
+                                                                                    setReaderClosed(false);
+                                                                                    openEdit(item);
+                                                                                }}
+                                                                            >
+                                                                                {item.title}
+                                                                            </button>
+                                                                            {showPreviews && (
+                                                                                <span className="wb-cell-preview">
+                                                                                    {previewText(item.body) || '—'}
+                                                                                </span>
                                                                             )}
+                                                                        </span>
+                                                                    </span>
+                                                                    {view === 'everything' && (
+                                                                        <span className="wb-cell-type">
+                                                                            {item.type === 'daily'
+                                                                                ? 'Daily note'
+                                                                                : item.type === 'idea'
+                                                                                  ? 'Solution'
+                                                                                  : item.type === 'task'
+                                                                                    ? 'Task'
+                                                                                    : 'Global'}
+                                                                        </span>
+                                                                    )}
+                                                                    <span className="wb-cell-badges">
                                                                         {badges.map((badge) => (
                                                                             <span
                                                                                 className={
@@ -1848,45 +1945,35 @@ export function WorkbenchShell({
                                 };
                                 return (
                                     <>
-                                        {groups.filter(([key]) => !key.startsWith('week:')).map(renderGroup)}
-                                        {months.map((month) => {
-                                            const monthGroups = weekGroups.filter(
-                                                ([key]) => key.slice(5, 12) === month
-                                            );
-                                            const key = `month:${month}`;
-                                            const expanded =
-                                                groupOverrides[key] ??
-                                                (expandMatches || month === localDateKey().slice(0, 7));
+                                        {groups.filter(([key]) => !key.startsWith('month:')).map(renderGroup)}
+                                        {monthGroups.map(([key, items]) => {
+                                            const month = key.slice(6);
+                                            const expanded = groupOverrides[key] ?? expandMatches;
                                             const label = monthLabel(month);
+                                            const olderCount = dateRange
+                                                ? items.length
+                                                : items.filter((item) => item.date < cutoff).length;
+                                            const shown = dateRange
+                                                ? expanded
+                                                    ? items
+                                                    : []
+                                                : items.filter((item) => item.date >= cutoff || expanded);
                                             return (
                                                 <section key={key} aria-label={label}>
-                                                    <button
-                                                        type="button"
-                                                        className="wb-group-header wb-month-header"
-                                                        aria-expanded={expanded}
-                                                        onClick={() =>
+                                                    <MonthHeader
+                                                        label={label}
+                                                        count={items.length}
+                                                        olderCount={olderCount}
+                                                        expanded={expanded}
+                                                        rangeActive={Boolean(dateRange)}
+                                                        onToggle={() =>
                                                             setGroupOverrides((current) => ({
                                                                 ...current,
                                                                 [key]: !expanded,
                                                             }))
                                                         }
-                                                    >
-                                                        <span className="wb-group-label">
-                                                            {expanded ? (
-                                                                <ChevronDown size={13} aria-hidden="true" />
-                                                            ) : (
-                                                                <ChevronRight size={13} aria-hidden="true" />
-                                                            )}
-                                                            <span>{label}</span>
-                                                        </span>
-                                                        <span>
-                                                            {monthGroups.reduce(
-                                                                (total, [, items]) => total + items.length,
-                                                                0
-                                                            )}
-                                                        </span>
-                                                    </button>
-                                                    {expanded && monthGroups.map(renderGroup)}
+                                                    />
+                                                    {shown.length > 0 && renderGroup([key, shown])}
                                                 </section>
                                             );
                                         })}
@@ -2671,11 +2758,57 @@ function TaskSteps({ body }: { body: string }) {
         </span>
     );
 }
+function MonthHeader({
+    label,
+    count,
+    olderCount,
+    expanded,
+    rangeActive,
+    onToggle,
+}: {
+    label: string;
+    count: number;
+    olderCount: number;
+    expanded: boolean;
+    rangeActive: boolean;
+    onToggle: () => void;
+}) {
+    const content = (
+        <>
+            <span className="wb-group-label">
+                {olderCount > 0 &&
+                    (expanded ? (
+                        <ChevronDown size={13} aria-hidden="true" />
+                    ) : (
+                        <ChevronRight size={13} aria-hidden="true" />
+                    ))}
+                <span>{label}</span>
+            </span>
+            <span>{count}</span>
+        </>
+    );
+    return olderCount > 0 ? (
+        <button
+            type="button"
+            className="wb-group-header wb-month-header"
+            aria-expanded={expanded}
+            aria-label={`${label}, ${count} ${count === 1 ? 'entry' : 'entries'}. ${expanded ? 'Hide' : 'Show'} ${olderCount} ${rangeActive ? '' : 'older '}${olderCount === 1 ? 'entry' : 'entries'}`}
+            onClick={onToggle}
+        >
+            {content}
+        </button>
+    ) : (
+        <div className="wb-group-header wb-month-header">{content}</div>
+    );
+}
 function TaskList({
     tasks,
     hiddenCompleted,
     doneCount,
     searchActive,
+    cutoff,
+    rangeActive,
+    showPreviews,
     groupOverrides,
     setGroupOverrides,
     selectedId,
@@ -2688,6 +2821,9 @@ function TaskList({
     hiddenCompleted: boolean;
     doneCount: number;
     searchActive: boolean;
+    cutoff: string;
+    rangeActive: boolean;
+    showPreviews: boolean;
     groupOverrides: Record<string, boolean>;
     setGroupOverrides: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
     selectedId: string | null;
@@ -2720,6 +2856,7 @@ function TaskList({
     const renderTask = (task: ServerTask) => (
         <div
             className="wb-task-row"
+            data-entry-date={task.taskDate ?? undefined}
             data-completed={task.completed || undefined}
             data-selected={task.id === selectedId || undefined}
             key={task.id}
@@ -2744,14 +2881,17 @@ function TaskList({
                 />
                 <span className="wb-task-title">
                     <i className={`wb-dot ${dotClass({ type: 'task', value: task })}`} aria-hidden="true" />
-                    <button
-                        className="wb-list-edit-title"
-                        type="button"
-                        aria-label={`Edit ${task.title}`}
-                        onClick={() => onEdit(task)}
-                    >
-                        <strong>{task.title}</strong>
-                    </button>
+                    <span className="wb-title-content">
+                        <button
+                            className="wb-list-edit-title"
+                            type="button"
+                            aria-label={`Edit ${task.title}`}
+                            onClick={() => onEdit(task)}
+                        >
+                            <strong>{task.title}</strong>
+                        </button>
+                        {showPreviews && <span className="wb-cell-preview">{previewText(task.body) || '—'}</span>}
+                    </span>
                 </span>
                 <span className="wb-cell-badges">
                     <TaskSteps body={task.body} />
@@ -2763,11 +2903,9 @@ function TaskList({
     const grouped = new Map<string, ServerTask[]>();
     for (const task of [...tasks].sort((a, b) => (b.taskDate ?? '').localeCompare(a.taskDate ?? ''))) {
         if (task.taskDate === null) continue;
-        const key = weekGroup(task.taskDate);
+        const key = monthGroup(task.taskDate);
         grouped.set(key, [...(grouped.get(key) ?? []), task]);
     }
-    const weeks = [...grouped.entries()];
-    const months = [...new Set(weeks.map(([key]) => key.slice(5, 12)))];
     return (
         <div className="wb-task-list">
             {undated.length > 0 && (
@@ -2778,74 +2916,29 @@ function TaskList({
                     {undated.map(renderTask)}
                 </section>
             )}
-            {months.map((month) => {
-                const monthKey = `month:${month}`;
-                const monthWeeks = weeks.filter(([key]) => key.slice(5, 12) === month);
-                const expanded = groupOverrides[monthKey] ?? (searchActive || month === localDateKey().slice(0, 7));
+            {[...grouped.entries()].map(([monthKey, items]) => {
+                const month = monthKey.slice(6);
+                const expanded = groupOverrides[monthKey] ?? (searchActive || rangeActive);
                 const label = monthLabel(month);
+                const olderCount = rangeActive
+                    ? items.length
+                    : items.filter((task) => task.taskDate && task.taskDate < cutoff).length;
                 return (
                     <section key={monthKey} aria-label={label}>
-                        <button
-                            type="button"
-                            className="wb-group-header wb-month-header"
-                            aria-expanded={expanded}
-                            onClick={() =>
-                                setGroupOverrides((current) => ({
-                                    ...current,
-                                    [monthKey]: !expanded,
-                                }))
-                            }
-                        >
-                            <span className="wb-group-label">
-                                {expanded ? (
-                                    <ChevronDown size={13} aria-hidden="true" />
-                                ) : (
-                                    <ChevronRight size={13} aria-hidden="true" />
-                                )}
-                                <span>{label}</span>
-                            </span>
-                            <span>{monthWeeks.reduce((total, [, items]) => total + items.length, 0)}</span>
-                        </button>
-                        {expanded &&
-                            monthWeeks.map(([key, items]) => {
-                                const weekExpanded =
-                                    groupOverrides[key] ??
-                                    (searchActive || key === weeks[0][0] || key === weekGroup(localDateKey()));
-                                const label = weekLabel(key.slice(13));
-                                return (
-                                    <section key={key} className="wb-week-group" aria-label={label}>
-                                        <button
-                                            type="button"
-                                            className="wb-group-header wb-week-header"
-                                            aria-expanded={weekExpanded}
-                                            onClick={() =>
-                                                setGroupOverrides((current) =>
-                                                    weekExpanded
-                                                        ? { ...current, [key]: false }
-                                                        : {
-                                                              ...current,
-                                                              ...Object.fromEntries(
-                                                                  weeks.map(([week]) => [week, false])
-                                                              ),
-                                                              [key]: true,
-                                                          }
-                                                )
-                                            }
-                                        >
-                                            <span className="wb-group-label">
-                                                {weekExpanded ? (
-                                                    <ChevronDown size={13} aria-hidden="true" />
-                                                ) : (
-                                                    <ChevronRight size={13} aria-hidden="true" />
-                                                )}
-                                                <span>{label}</span>
-                                            </span>
-                                            <span>{items.length}</span>
-                                        </button>
-                                        {weekExpanded && items.map(renderTask)}
-                                    </section>
-                                );
-                            })}
+                        <MonthHeader
+                            label={label}
+                            count={items.length}
+                            olderCount={olderCount}
+                            expanded={expanded}
+                            rangeActive={rangeActive}
+                            onToggle={() => setGroupOverrides((current) => ({ ...current, [monthKey]: !expanded }))}
+                        />
+                        {items
+                            .filter(
+                                (task) =>
+                                    task.taskDate && (rangeActive ? expanded : task.taskDate >= cutoff || expanded)
+                            )
+                            .map(renderTask)}
                     </section>
                 );
             })}

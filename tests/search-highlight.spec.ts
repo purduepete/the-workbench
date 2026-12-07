@@ -18,6 +18,7 @@ test('search highlights matching text in solutions, notes and tasks and clears w
     await titleField(idea).fill(`${word} idea`);
     await detailsField(idea).fill(`Has **${word.toLowerCase()}** in bold.`);
     await saveEntry(page);
+    await page.getByRole('button', { name: 'Previews', exact: true }).click();
     const search = page.getByRole('searchbox');
     await search.fill(word.toLowerCase());
     await expect.poll(() => highlighted(page)).toEqual([word, word.toLowerCase()]);

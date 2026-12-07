@@ -1,9 +1,11 @@
 import {
     chooseSpace,
+    clearDateFilter,
     closeDialog,
     detailsField,
     entryDialog,
     expect,
+    monthHeaderPattern,
     openNewEntry,
     openView,
     reader,
@@ -204,10 +206,7 @@ for (const theme of ['midnight', 'light']) {
     });
 }
 
-test('current week opens by default, older weeks start collapsed, and the Date field picks a day', async ({
-    page,
-    request,
-}) => {
+test('tasks list older months under their headers and the Date field picks a day', async ({ page, request }) => {
     await seed(request, 'Current');
     await seed(request, 'Older', dayOffset(-14));
     await seed(request, 'Work tomorrow', dayOffset(1), 'work');
@@ -215,25 +214,16 @@ test('current week opens by default, older weeks start collapsed, and the Date f
     await chooseSpace(page, 'Home');
     await openView(page, 'Tasks');
 
-    const weeks = page.locator('.wb-week-header');
-    await expect(weeks.nth(0)).toHaveAttribute('aria-expanded', 'true');
     await expect(taskRow(page, 'Current')).toBeVisible();
     await expect(taskRow(page, 'Older')).toHaveCount(0);
+    await clearDateFilter(page);
+    const old = new Date();
+    old.setDate(old.getDate() - 14);
+    const oldMonth = page.getByRole('button', { name: monthHeaderPattern(old) });
+    if ((await oldMonth.getAttribute('aria-expanded')) !== 'true') await oldMonth.click();
+    await expect(taskRow(page, 'Older')).toBeVisible();
     await expect(taskRow(page, 'Work tomorrow')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Calendar', exact: true })).toHaveCount(0);
-
-    const differentMonth = dayOffset(-14).slice(0, 7) !== today().slice(0, 7);
-    if (differentMonth) {
-        await page.locator('.wb-month-header').nth(1).click();
-        await expect(page.locator('.wb-month-header').nth(0)).toHaveAttribute('aria-expanded', 'true');
-    }
-    await expect(weeks).toHaveCount(2);
-    await expect(weeks.nth(1)).toHaveAttribute('aria-expanded', 'false');
-    const olderWeek = weeks.nth(1);
-    await olderWeek.click();
-    await expect(olderWeek).toHaveAttribute('aria-expanded', 'true');
-    await expect(taskRow(page, 'Older')).toBeVisible();
-    await expect(weeks.nth(0)).toHaveAttribute('aria-expanded', 'false');
 
     // New opens on today; the Date field can move the task to an older day.
     const editor = await openNewEntry(page, { view: 'Tasks' });
@@ -274,25 +264,23 @@ test('current week opens by default, older weeks start collapsed, and the Date f
 
 test('opening a task month keeps the other month open', async ({ page, request }) => {
     const now = new Date();
-    await seed(request, 'Task this month', localDateKey(now));
-    await seed(request, 'Task last month', localDateKey(new Date(now.getFullYear(), now.getMonth() - 1, 15, 12)));
+    const currentMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15, 12);
+    const previous = new Date(now.getFullYear(), now.getMonth() - 2, 15, 12);
+    await seed(request, 'Task this month', localDateKey(currentMonth));
+    await seed(request, 'Task last month', localDateKey(previous));
     await page.goto('/notes');
     await chooseSpace(page, 'Home');
     await openView(page, 'Tasks');
-    const current = page.getByRole('button', { name: /^This month(\s|$)/ });
-    const previous = page.getByRole('button', { name: /^Last month(\s|$)/ });
+    await clearDateFilter(page);
+    const current = page.getByRole('button', { name: monthHeaderPattern(currentMonth) });
+    const last = page.getByRole('button', { name: monthHeaderPattern(previous) });
     if ((await current.getAttribute('aria-expanded')) !== 'true') await current.click();
-    if ((await previous.getAttribute('aria-expanded')) !== 'true') await previous.click();
+    if ((await last.getAttribute('aria-expanded')) !== 'true') await last.click();
     await expect(current).toHaveAttribute('aria-expanded', 'true');
-    await expect(previous).toHaveAttribute('aria-expanded', 'true');
-    const currentWeek = current.locator('..').locator('.wb-week-header').first();
-    const previousWeek = previous.locator('..').locator('.wb-week-header').first();
-    if ((await currentWeek.getAttribute('aria-expanded')) !== 'true') await currentWeek.click();
-    if ((await previousWeek.getAttribute('aria-expanded')) !== 'true') await previousWeek.click();
-    await expect(currentWeek).toHaveAttribute('aria-expanded', 'false');
-    await expect(previousWeek).toHaveAttribute('aria-expanded', 'true');
-    await expect(current).toHaveAttribute('aria-expanded', 'true');
-    await expect(previous).toHaveAttribute('aria-expanded', 'true');
+    await expect(last).toHaveAttribute('aria-expanded', 'true');
+    await current.click();
+    await expect(current).toHaveAttribute('aria-expanded', 'false');
+    await expect(last).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('current week opens by default even when a future task exists', async ({ page, request }) => {

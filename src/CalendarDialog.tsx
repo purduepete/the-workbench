@@ -4,10 +4,10 @@ import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatEntryDate, localDateKey } from './journal';
 
-function monthDays(month: Date): string[] {
+export function monthDays(month: Date, weekStartsOn = 1): string[] {
     const first = new Date(month.getFullYear(), month.getMonth(), 1, 12);
     const start = new Date(first);
-    start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+    start.setDate(first.getDate() - ((first.getDay() - weekStartsOn + 7) % 7));
     return Array.from({ length: 42 }, (_, index) => {
         const date = new Date(start);
         date.setDate(start.getDate() + index);
@@ -17,7 +17,7 @@ function monthDays(month: Date): string[] {
 
 const arrowSteps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-function shiftDay(day: string, amount: number): string {
+export function shiftDay(day: string, amount: number): string {
     const [year, month, date] = day.split('-').map(Number);
     const result = new Date(year, month - 1, date, 12);
     result.setDate(result.getDate() + amount);
@@ -33,6 +33,7 @@ function CalendarPopover({
     today,
     selected: initialSelected,
     label,
+    counts,
     onSelect,
     onClear,
     onClose,
@@ -41,6 +42,7 @@ function CalendarPopover({
     today: string;
     selected: string;
     label: string;
+    counts?: ReadonlyMap<string, number>;
     onSelect: (date: string) => void;
     onClear?: () => void;
     /** Closes the popover; `refocus` returns focus to the anchor. */
@@ -173,16 +175,21 @@ function CalendarPopover({
                             else dayRefs.current.delete(day);
                         }}
                         type="button"
-                        className="calendar-day"
+                        className={`calendar-day${counts ? ' calendar-day-counted' : ''}`}
                         data-day={day}
                         data-outside-month={day.slice(0, 7) !== monthKey}
                         data-today={day === today}
-                        aria-label={formatEntryDate(day)}
+                        aria-label={
+                            counts
+                                ? `${formatEntryDate(day)}, ${counts.get(day) ?? 0} ${counts.get(day) === 1 ? 'entry' : 'entries'}`
+                                : formatEntryDate(day)
+                        }
                         aria-pressed={selected === day}
                         tabIndex={day === focusDate ? 0 : -1}
                         onClick={() => onSelect(day)}
                     >
-                        {Number(day.slice(-2))}
+                        <span>{Number(day.slice(-2))}</span>
+                        {counts && <small aria-hidden="true">{counts.get(day) || '\u00a0'}</small>}
                     </button>
                 ))}
             </div>
@@ -207,6 +214,9 @@ export function DateField({
     onChange,
     empty = false,
     onClear,
+    counts,
+    displayLabel,
+    className,
 }: {
     label: string;
     value: string;
@@ -214,6 +224,9 @@ export function DateField({
     onChange?: (date: string) => void;
     empty?: boolean;
     onClear?: () => void;
+    counts?: ReadonlyMap<string, number>;
+    displayLabel?: string;
+    className?: string;
 }) {
     const [open, setOpen] = useState(false);
     const [portalTarget, setPortalTarget] = useState<Element | null>(null);
@@ -236,8 +249,8 @@ export function DateField({
             <button
                 ref={triggerRef}
                 type="button"
-                className="select-trigger chip-select"
-                aria-label={`${label}: ${empty ? 'No date' : formatEntryDate(value)}`}
+                className={`select-trigger chip-select${className ? ` ${className}` : ''}`}
+                aria-label={displayLabel ? label : `${label}: ${empty ? 'No date' : formatEntryDate(value)}`}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 onClick={() => {
@@ -251,7 +264,7 @@ export function DateField({
                 }}
             >
                 <CalendarDays size={14} aria-hidden="true" />
-                <span className="select-label">{empty ? 'No date' : formatEntryDate(value)}</span>
+                <span className="select-label">{displayLabel ?? (empty ? 'No date' : formatEntryDate(value))}</span>
             </button>
             {open &&
                 portalTarget &&
@@ -261,6 +274,7 @@ export function DateField({
                         today={localDateKey(new Date())}
                         selected={value}
                         label={label}
+                        counts={counts}
                         onClose={close}
                         onClear={
                             onClear

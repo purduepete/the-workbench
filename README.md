@@ -10,7 +10,13 @@ Reduced motion removes the entrance animation.
 The Workbench keeps ideas with tags, pins, search and archive alongside date-grouped notes and Home/Work tasks.
 Everything includes tasks in the current space, using the Tasks view's completed-task filter.
 On the same date, Everything lists daily notes first, then tasks, then solution entries.
-Month sections open independently; opening a week closes the previously open week.
+The calendar below Tags filters by date, with today selected initially. Click a date and Shift-click another for an
+inclusive range; on touch screens, tap the first and last dates. Clear shows all dates, and Today selects today.
+Calendar counts reflect the active view, space, search, tags and completion filter before the date filter.
+Global notes and undated tasks remain visible regardless of the date filter. Solution entries use their last-updated date.
+Filtered months show all matching dates. When the date filter is cleared, month sections show today, the preceding 4
+local calendar days, and future entries; expand a month to show older entries. The Previews button shows or hides
+short excerpts in list rows.
 Click an item's title in the list to open its editor; click elsewhere on its row to open the reader.
 Use the minus and plus buttons beside the reader title to change its text size from 80% to 200%.
 Use 100% to reset it. The setting is saved in the current browser.

@@ -62,6 +62,7 @@ test('global notes show under Everything and Global in both spaces and stay glob
     await page.goto('/notes');
     // On a phone the rail's buttons only respond after the app has mounted.
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Previews', exact: true }).click();
 
     const dialog = await openNewEntry(page, { view: 'Global' });
     await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
@@ -169,6 +170,7 @@ for (const theme of ['midnight', 'light']) {
         await page.setViewportSize({ width: theme === 'light' ? 390 : 1280, height: 900 });
         await page.goto('/notes');
         await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Previews', exact: true }).click();
         await page.evaluate(() => document.fonts.ready);
         // The page toolbar has no calendar; new notes pick their day from the editor's Date field.
         await expect(page.locator('.notes-actions')).toHaveCount(0);

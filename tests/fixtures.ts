@@ -80,6 +80,22 @@ export async function openView(page: Page, view: View) {
         .click();
 }
 
+/** Clears the rail's date filter so every dated entry shows, as a user does before browsing older entries. */
+export async function clearDateFilter(page: Page) {
+    await openRail(page);
+    const clear = page
+        .getByRole('region', { name: 'Filter by date' })
+        .getByRole('button', { name: 'Clear', exact: true });
+    await clear.click();
+    await closeRail(page);
+}
+
+/** Matches a month group header's accessible name, such as "December 2026, 4 entries. Hide 4 entries". */
+export function monthHeaderPattern(date: Date) {
+    const label = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(date);
+    return new RegExp(`^${escapeRegExp(label)}(\\s|,|$)`);
+}
+
 /**
  * Starts a new entry with the header's New button. Pass a view to open it first; "kind" applies only in
  * Everything, where the editor offers a Type select. Returns the dialog.
@@ -112,7 +128,8 @@ export async function openEntry(page: Page, title: string) {
     const select = page.locator('.wb-list').getByRole('button', { name: `View ${title}`, exact: true });
     const box = await select.boundingBox();
     if (!box) throw new Error(`Entry ${title} is not visible.`);
-    await select.click({ position: { x: box.width - 2, y: box.height / 2 } });
+    const isTask = await select.evaluate((element) => element.classList.contains('wb-task-select'));
+    await select.click({ position: { x: isTask ? 26 : 2, y: box.height / 2 } });
     await expect(reader(page)).toBeVisible();
 }
 
