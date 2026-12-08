@@ -87,7 +87,8 @@ The borderless header Refresh and Theme buttons change fill and text color only 
 Refresh stays active until ideas, notes, tasks and solutions finish refreshing, including after a failed request.
 
 Keyboard shortcuts switch Home/Work (Alt+Shift+P), switch light/dark (Alt+Shift+T), create an item for the current
-view (Alt+Shift+N), and show shortcut help (Alt+Shift+?). S, N and T open Solutions, Notes and Tasks.
+view (Alt+Shift+N), and show shortcut help (Alt+Shift+?). E, N, S and T select Everything, Daily Notes, Solutions and Tasks.
+Up and Down select the previous or next visible row and update the reader, stopping at either end of the list.
 Shortcuts do not interrupt editing.
 
 ## Local development

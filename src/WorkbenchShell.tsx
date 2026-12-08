@@ -67,6 +67,7 @@ import type { NoteSaveInput } from './NotesPage';
 import { useSearchHighlight } from './searchHighlight';
 import { SelectField } from './SelectField';
 import { SyncBadge, worstStatus } from './SyncBadge';
+import { shortcutRowDirection, shortcutView } from './pageShortcuts';
 import type { TaskInput } from './TasksPage';
 import { THEME_ICONS, useTheme } from './ThemeContext';
 import { ThemeMenu } from './ThemeMenu';
@@ -1161,6 +1162,34 @@ export function WorkbenchShell({
         );
     useEffect(() => {
         const handleShortcut = (event: KeyboardEvent) => {
+            const direction = shortcutRowDirection(event);
+            if (direction) {
+                const rows = Array.from(
+                    listRef.current?.querySelectorAll<HTMLElement>('.wb-list-row, .wb-task-row') ?? []
+                ).filter((row) => row.getClientRects().length > 0);
+                if (!rows.length) return;
+                const current = rows.findIndex((row) => row.hasAttribute('data-selected'));
+                const index =
+                    current < 0
+                        ? direction === 1
+                            ? 0
+                            : rows.length - 1
+                        : Math.max(0, Math.min(rows.length - 1, current + direction));
+                const row = rows[index];
+                const select = row.querySelector<HTMLButtonElement>('.wb-list-select, .wb-task-select');
+                if (!select) return;
+                event.preventDefault();
+                select.click();
+                select.focus({ preventScroll: true });
+                row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                return;
+            }
+            const target = shortcutView(event);
+            if (target) {
+                event.preventDefault();
+                chooseView(target === 'ideas' && space === 'work' ? 'everything' : target);
+                return;
+            }
             if (event.defaultPrevented || event.repeat || event.metaKey) return;
             if (!event.altKey || !event.shiftKey || event.ctrlKey) return;
             if (document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) return;
@@ -2703,9 +2732,15 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                         </dd>
                     </div>
                     <div>
-                        <dt>Solutions / Notes / Tasks</dt>
+                        <dt>Previous / next row</dt>
                         <dd>
-                            <kbd>S</kbd> / <kbd>N</kbd> / <kbd>T</kbd>
+                            <kbd>Up</kbd> / <kbd>Down</kbd>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Everything / Daily Notes / Solutions / Tasks</dt>
+                        <dd>
+                            <kbd>E</kbd> / <kbd>N</kbd> / <kbd>S</kbd> / <kbd>T</kbd>
                         </dd>
                     </div>
                 </dl>

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { shortcutRoute } from './pageShortcuts';
+import { useCallback, useRef, useState } from 'react';
 import { worstStatus } from './SyncBadge';
 import { useCommentsSync } from './useCommentsSync';
 import { useFirstLoad } from './useFirstLoad';
@@ -26,16 +25,6 @@ export function App() {
     }, []);
     const canNavigate = useCallback(() => !protectedDraft.current, []);
     const [route, navigate] = useRoute(canNavigate);
-    useEffect(() => {
-        const onKeyDown = (event: KeyboardEvent) => {
-            const target = shortcutRoute(event);
-            if (!target) return;
-            event.preventDefault();
-            navigate(target);
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [navigate]);
     const ideasReady = sync.ready && (cachedAtEntry || solutionsState.ready);
     const pageStatus =
         route === '/tasks'

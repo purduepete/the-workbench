@@ -23,6 +23,7 @@
     --rail: #070d1d;
     --hover: rgb(148 163 184 / 8%);
     --active: rgb(107 140 174 / 16%);
+    --row-selected: rgb(107 140 174 / 38%);
     --row-divider: rgb(148 163 184 / 10%);
     --day-divider: rgb(148 163 184 / 34%);
     --dot-work: #6b8cae;
@@ -57,6 +58,7 @@
     --rail: #f8fafc;
     --hover: rgb(15 23 42 / 4.5%);
     --active: rgb(47 71 123 / 10%);
+    --row-selected: rgb(47 71 123 / 18%);
     --row-divider: rgb(15 23 42 / 8%);
     --day-divider: rgb(15 23 42 / 24%);
     --dot-work: #2f477b;
@@ -4413,6 +4415,7 @@ div.markdown-task-text {
 }
 .wb-list-row {
     position: relative;
+    scroll-margin-top: 56px;
     width: 100%;
     min-height: 40px;
     padding-block: 8px;
@@ -4430,7 +4433,15 @@ div.markdown-task-text {
     background: var(--hover);
 }
 .wb-list-row[data-selected] {
-    background: var(--active);
+    background: var(--row-selected);
+}
+.wb-list-row[data-selected],
+.wb-task-row[data-selected],
+.wb-list-row:has(.wb-list-select:focus-visible:not(.pointer-input *)),
+.wb-task-row:has(.wb-task-select:focus-visible:not(.pointer-input *)) {
+    box-shadow:
+        inset 0 1px 0 var(--accent),
+        inset 0 -1px 0 var(--accent);
 }
 .wb-sortable-note {
     position: relative;
@@ -4514,9 +4525,9 @@ div.markdown-task-text {
     background: transparent;
     cursor: pointer;
 }
-.wb-list-select:focus-visible:not(.pointer-input *) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+.wb-list-select:focus-visible:not(.pointer-input *),
+.wb-task-select:focus-visible:not(.pointer-input *) {
+    outline: none;
 }
 .wb-list-edit-title {
     position: relative;
@@ -5164,6 +5175,7 @@ div.markdown-task-text {
 }
 .wb-task-row {
     min-height: 40px;
+    scroll-margin-top: 60px;
     padding: 8px 20px;
     display: grid;
     grid-template-columns: max(88px, var(--wb-col-date)) minmax(140px, var(--wb-col-title)) minmax(120px, 1fr) var(
@@ -5184,7 +5196,7 @@ div.markdown-task-text {
     background: var(--hover);
 }
 .wb-task-row[data-selected] {
-    background: var(--active);
+    background: var(--row-selected);
 }
 .wb-task-row[data-completed] .wb-task-content {
     color: var(--quiet);
@@ -5238,10 +5250,6 @@ div.markdown-task-text {
     border: 0;
     background: transparent;
     cursor: pointer;
-}
-.wb-task-select:focus-visible:not(.pointer-input *) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
 }
 .wb-task-content .wb-list-edit-title {
     min-width: 0;

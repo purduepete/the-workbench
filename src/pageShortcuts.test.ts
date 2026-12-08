@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { shortcutRoute } from './pageShortcuts';
+import { shortcutRowDirection, shortcutView } from './pageShortcuts';
 import { readSolutionFilter, SOLUTION_FILTER_STORAGE_KEY, writeSolutionFilter } from './ideas';
 import { NOTE_FILTER_STORAGE_KEY, readNoteFilter, writeNoteFilter } from './journal';
 
-const key = (value: string, extra: Partial<Parameters<typeof shortcutRoute>[0]> = {}) => ({
+const key = (value: string, extra: Partial<Parameters<typeof shortcutView>[0]> = {}) => ({
     key: value,
     altKey: false,
     ctrlKey: false,
     metaKey: false,
+    shiftKey: false,
     repeat: false,
     defaultPrevented: false,
     target: { closest: () => null } as unknown as EventTarget,
@@ -16,12 +17,14 @@ const key = (value: string, extra: Partial<Parameters<typeof shortcutRoute>[0]> 
 const noDialog = { querySelector: () => null } as unknown as Document;
 
 describe('page shortcuts', () => {
-    it('opens Solutions, Notes and Tasks with S, N and T in either case', () => {
-        expect(shortcutRoute(key('s'), noDialog)).toBe('/ideas');
-        expect(shortcutRoute(key('i'), noDialog)).toBeNull();
-        expect(shortcutRoute(key('N'), noDialog)).toBe('/notes');
-        expect(shortcutRoute(key('t'), noDialog)).toBe('/tasks');
-        expect(shortcutRoute(key('x'), noDialog)).toBeNull();
+    it('opens the requested view with E, S, N and T in either case', () => {
+        expect(shortcutView(key('e'), noDialog)).toBe('everything');
+        expect(shortcutView(key('E'), noDialog)).toBe('everything');
+        expect(shortcutView(key('s'), noDialog)).toBe('ideas');
+        expect(shortcutView(key('i'), noDialog)).toBeNull();
+        expect(shortcutView(key('N'), noDialog)).toBe('daily');
+        expect(shortcutView(key('t'), noDialog)).toBe('tasks');
+        expect(shortcutView(key('x'), noDialog)).toBeNull();
     });
 
     it('ignores modifiers, repeats and handled keys', () => {
@@ -32,7 +35,7 @@ describe('page shortcuts', () => {
             { repeat: true },
             { defaultPrevented: true },
         ]) {
-            expect(shortcutRoute(key('n', extra), noDialog)).toBeNull();
+            expect(shortcutView(key('n', extra), noDialog)).toBeNull();
         }
     });
 
@@ -40,9 +43,27 @@ describe('page shortcuts', () => {
         const field = {
             closest: (selector: string) => (selector.includes('textarea') ? {} : null),
         } as unknown as EventTarget;
-        expect(shortcutRoute(key('t', { target: field }), noDialog)).toBeNull();
+        expect(shortcutView(key('t', { target: field }), noDialog)).toBeNull();
         const withDialog = { querySelector: () => ({}) } as unknown as Document;
-        expect(shortcutRoute(key('t'), withDialog)).toBeNull();
+        expect(shortcutView(key('t'), withDialog)).toBeNull();
+    });
+
+    it('moves rows with arrow keys, including held keys, without capturing editing or modified keys', () => {
+        expect(shortcutRowDirection(key('ArrowUp'), noDialog)).toBe(-1);
+        expect(shortcutRowDirection(key('ArrowDown', { repeat: true }), noDialog)).toBe(1);
+        expect(shortcutRowDirection(key('ArrowLeft'), noDialog)).toBeNull();
+        for (const extra of [
+            { shiftKey: true },
+            { ctrlKey: true },
+            { altKey: true },
+            { metaKey: true },
+            { defaultPrevented: true },
+            { target: { closest: () => ({}) } as unknown as EventTarget },
+        ]) {
+            expect(shortcutRowDirection(key('ArrowDown', extra), noDialog)).toBeNull();
+        }
+        const withDialog = { querySelector: () => ({}) } as unknown as Document;
+        expect(shortcutRowDirection(key('ArrowDown'), withDialog)).toBeNull();
     });
 });
 
