@@ -3,14 +3,14 @@ import { Briefcase, Globe, House } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { NoteCategory } from '../shared/contracts';
 
-/** A note is Home or Work (dated daily notes) or Global (no date). */
+/** A note is Personal or Professional (dated daily notes) or Global (no date). */
 export type NoteKind = 'home' | 'work' | 'global';
 export type NoteFilter = NoteKind;
 
-const LABELS: Record<NoteKind, string> = { global: 'Global', home: 'Home', work: 'Work' };
+const LABELS: Record<NoteKind, string> = { global: 'Global', home: 'Personal', work: 'Professional' };
 export const KIND_ICONS: Record<NoteKind, LucideIcon> = { global: Globe, home: House, work: Briefcase };
 
-/** Daily notes saved before Home and Work were required have no category; they read as Home. */
+/** Daily notes saved before Personal and Professional were required have no category; they read as Personal. */
 export const kindOf = (category: NoteCategory | undefined): Exclude<NoteKind, 'global'> =>
     category === 'work' ? 'work' : 'home';
 

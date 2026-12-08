@@ -21,8 +21,8 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
     const taskTitle = `Offline task ${suffix}`;
     const journalBody = `Offline journal ${suffix}`;
     await page.goto('/notes');
-    // Solutions exist only in Home; the space choice is saved, so the offline tab opens in Home too.
-    await chooseSpace(page, 'Home');
+    // Solutions exist only in Personal; the space choice is saved, so the offline tab opens in Personal too.
+    await chooseSpace(page, 'Personal');
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
@@ -100,7 +100,7 @@ test('a cached shell without downloaded records still allows offline capture', a
     await page.evaluate(() => localStorage.clear());
     await context.setOffline(true);
     await page.reload();
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     const idea = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
     await titleField(idea).fill('First local offline idea');
     await saveEntry(page);
@@ -123,7 +123,7 @@ test('a cached shell without downloaded records still allows offline capture', a
 test('stalled API requests time out, preserve a queued edit and recover without an online event', async ({ page }) => {
     test.setTimeout(50_000);
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await page.goto('/ideas');
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     await page.route('**/api/**', () => undefined);

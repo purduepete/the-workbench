@@ -7,7 +7,7 @@ settle, then enter together over 600ms. A valid saved ideas cache enters immedia
 Sync errors reveal the header and prompt immediately. Refreshes keep the shell visible.
 Reduced motion removes the entrance animation.
 
-The Workbench keeps ideas with tags, pins, search and archive alongside date-grouped notes and Home/Work tasks.
+The Workbench keeps ideas with tags, pins, search and archive alongside date-grouped notes and Personal/Professional tasks.
 Everything includes tasks in the current space, using the Tasks view's completed-task filter.
 On the same date, Everything lists daily notes first, then tasks, then solution entries.
 The calendar below Tags filters by date, with today selected initially. Click a date and Shift-click another for an
@@ -20,7 +20,7 @@ short excerpts in list rows.
 Click an item's title in the list to open its editor; click elsewhere on its row to open the reader.
 Use the minus and plus buttons beside the reader title to change its text size from 80% to 200%.
 Use 100% to reset it. The setting is saved in the current browser.
-Drag the handle beside a dated note to reorder notes on the same day and in the same Home or Work space.
+Drag the handle beside a dated note to reorder notes on the same day and in the same Personal or Professional space.
 The order syncs across devices; clear search and tag filters before reordering.
 Tasks may be undated, and their dates can be changed or cleared. No date in the left rail shows undated tasks.
 In the task reader, activate a checklist step to cycle through open, complete, and skipped.
@@ -86,7 +86,7 @@ Manage solutions saves checkbox changes immediately and closes with the X.
 The borderless header Refresh and Theme buttons change fill and text color only while active.
 Refresh stays active until ideas, notes, tasks and solutions finish refreshing, including after a failed request.
 
-Keyboard shortcuts switch Home/Work (Alt+Shift+P), switch light/dark (Alt+Shift+T), create an item for the current
+Keyboard shortcuts switch Personal/Professional (Alt+Shift+P), switch light/dark (Alt+Shift+T), create an item for the current
 view (Alt+Shift+N), and show shortcut help (Alt+Shift+?). E, N, S and T select Everything, Daily Notes, Solutions and Tasks.
 Up and Down select the previous or next visible row and update the reader, stopping at either end of the list.
 Shortcuts do not interrupt editing.
@@ -194,8 +194,8 @@ When a sign-in expires, sign in again before browsing. Real-account acceptance r
 selecting and reopening a private image after configuring the registration, including
 on the intended iPhone/iPad and both production access paths.
 
-The header's `Notes | Tasks | Ideas` control switches between pages. Notes is the home page: `/` opens `/notes`, and Ideas lives at `/ideas`. `/notes` is a personal journal. Every note is Home,
-Work or Global: Home and Work notes belong to a local day, and Global notes have no date. Journal and global note bodies support Markdown, including headings, lists, tables and links. The info button
+The header's `Notes | Tasks | Ideas` control switches between pages. Notes is the home page: `/` opens `/notes`, and Ideas lives at `/ideas`. `/notes` is a personal journal. Every note is Personal,
+Professional or Global: Personal and Professional notes belong to a local day, and Global notes have no date. Journal and global note bodies support Markdown, including headings, lists, tables and links. The info button
 beside the entry label shows syntax examples. Use the Edit / Preview control while writing. **Add section** inserts a
 collapsible `##` heading; new sections start expanded. Raw HTML is shown as text, and links are limited to `http`,
 `https` and `mailto`.
@@ -238,14 +238,14 @@ id and the section heading.
 
 Notes sync offline the same way ideas do, keyed by note id:
 
-The Notes page shows one kind at a time: Global, Home or Work, including calendar markers and tags. It remembers the
-last choice and starts on Work. Global shows its group open and hides the calendar. New note uses the selected kind;
-a day's + button and the calendar always start a Home or Work note for that day.
-One editor edits every note: its section (Home, Work or Global), title, details and tags. Switching a dated note to
-Global removes its date; switching a Global note to Home or Work dates it today. The note keeps its id either way, so
+The Notes page shows one kind at a time: Global, Personal or Professional, including calendar markers and tags. It remembers the
+last choice and starts on Professional. Global shows its group open and hides the calendar. New note uses the selected kind;
+a day's + button and the calendar always start a Personal or Professional note for that day.
+One editor edits every note: its section (Personal, Professional or Global), title, details and tags. Switching a dated note to
+Global removes its date; switching a Global note to Personal or Professional dates it today. The note keeps its id either way, so
 its section commentary follows it. Clicking a calendar day with no notes opens a new note for that day, and a day
 that has notes scrolls to it. Saving an existing note with empty details asks once, then deletes it.
-Daily notes saved without a category before Home and Work were required show as Home.
+Daily notes saved without a category before Personal and Professional were required show as Personal.
 Each note has its own version, offline queue and tombstone. Stale edits merge only within that note.
 Older clients that send no note id can still edit a day and section that holds only one note. An ambiguous legacy
 write is refused with a reload notice, so it cannot modify the wrong note.
@@ -277,11 +277,11 @@ Collapsed previews stop between complete text lines instead of cutting through l
 
 ## Tasks
 
-`/tasks` has an All / Home / Work filter, with All showing tasks from both categories.
-The selected filter is remembered on this browser. The editor keeps Home and Work
-as the task categories. New tasks use the selected category, or Home from All.
-Select Home or Work to reorder tasks within that category.
-Switching All/Home/Work fades the task list out and back in over 250 ms each.
+`/tasks` has an All / Personal / Professional filter, with All showing tasks from both categories.
+The selected filter is remembered on this browser. The editor keeps Personal and Professional
+as the task categories. New tasks use the selected category, or Personal from All.
+Select Personal or Professional to reorder tasks within that category.
+Switching All/Personal/Professional fades the task list out and back in over 250 ms each.
 Reduced-motion preferences skip the fade.
 Markdown previews use their measured compact height before appearing, so filter changes don't briefly expand them.
 Each task has a title, optional details, a fixed local date and a completion checkbox.
@@ -300,7 +300,7 @@ only the current week starts expanded.
 
 The calendar marks task days in the selected section. Clicking a populated day expands its week
 and scrolls to it; clicking an empty day opens a new task for that date. New task uses today.
-Editing a task can move it between Home and Work.
+Editing a task can move it between Personal and Professional.
 
 Drag a task's handle to reorder within its day and section, using a mouse or touch.
 For keyboard ordering, focus the handle, press Space, use arrow keys, then press Space again.
@@ -374,7 +374,7 @@ solution" in `solution-deploy\docs\Deployment.md`.
 
 `002_journal.sql` adds journal and global-note tables and moves the schema to version 2.
 `003_tasks.sql` adds tasks and task receipts, then moves it to version 3.
-`005_note_categories.sql` adds nullable Home/Work categories to daily entries only
+`005_note_categories.sql` adds nullable Personal/Professional categories to daily entries only
 and moves the schema to version 4 without assigning categories to existing notes.
 `006_daily_note_sections.sql` preserves those entries and receipts, uses date plus section as the journal key,
 and moves the schema to version 5. PostgreSQL stores the Unclassified key as `unclassified`; the API returns `null`.

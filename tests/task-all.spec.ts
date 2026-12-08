@@ -29,13 +29,13 @@ test.beforeEach(async ({ request }) => {
 });
 
 for (const theme of ['midnight', 'light']) {
-    test(`Home and Work tasks stay in their own space and fit a phone in ${theme}`, async ({ page }) => {
+    test(`Personal and Professional tasks stay in their own space and fit a phone in ${theme}`, async ({ page }) => {
         await page.addInitScript((theme) => {
             localStorage.setItem('the-workbench.theme-preference', theme);
         }, theme);
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/notes');
-        for (const space of ['Work', 'Home'] as const) {
+        for (const space of ['Professional', 'Personal'] as const) {
             const dialog = await openNewEntry(page, { space, view: 'Tasks' });
             await titleField(dialog).fill(`${space} space example ${theme}`);
             await detailsField(dialog).fill(
@@ -46,22 +46,22 @@ for (const theme of ['midnight', 'light']) {
             await dialog.getByRole('button', { name: 'Save', exact: true }).click();
             await expect(dialog).toBeHidden();
         }
-        await expect(taskRow(page, `Home space example ${theme}`)).toBeVisible();
-        await expect(taskRow(page, `Work space example ${theme}`)).toHaveCount(0);
+        await expect(taskRow(page, `Personal space example ${theme}`)).toBeVisible();
+        await expect(taskRow(page, `Professional space example ${theme}`)).toHaveCount(0);
         await expect(page.locator('.local-badge')).toHaveText('Synced');
         await page.reload();
-        await expect(taskRow(page, `Home space example ${theme}`)).toBeVisible();
+        await expect(taskRow(page, `Personal space example ${theme}`)).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
-        await chooseSpace(page, 'Work');
-        await expect(taskRow(page, `Home space example ${theme}`)).toHaveCount(0);
-        await expect(taskRow(page, `Work space example ${theme}`)).toBeVisible();
+        await chooseSpace(page, 'Professional');
+        await expect(taskRow(page, `Personal space example ${theme}`)).toHaveCount(0);
+        await expect(taskRow(page, `Professional space example ${theme}`)).toBeVisible();
         await expect(rail(page).getByRole('button', { name: /^Tasks(\s|$)/ })).toContainText('1');
 
         await page.setViewportSize({ width: 1280, height: 900 });
-        await chooseSpace(page, 'Home');
-        await expect(taskRow(page, `Work space example ${theme}`)).toHaveCount(0);
+        await chooseSpace(page, 'Personal');
+        await expect(taskRow(page, `Professional space example ${theme}`)).toHaveCount(0);
         await openView(page, 'Tasks');
-        await expect(taskRow(page, `Home space example ${theme}`)).toBeVisible();
+        await expect(taskRow(page, `Personal space example ${theme}`)).toBeVisible();
     });
 }

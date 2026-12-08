@@ -34,7 +34,7 @@ for (const theme of ['midnight', 'light']) {
         await page.addInitScript((theme) => localStorage.setItem('the-workbench.theme-preference', theme), theme);
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.goto('/notes');
-        await chooseSpace(page, 'Home');
+        await chooseSpace(page, 'Personal');
         const title = `Markdown idea ${theme}`;
         const dialog = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
         await titleField(dialog).fill(title);

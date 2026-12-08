@@ -216,7 +216,7 @@ function getSelectedCategory(item: Selected, solutions: Solution[]) {
     if (item.type === 'idea') return solutionName(solutions, item.value.solution) ?? 'Solution';
     if (item.type === 'global') return 'Global';
     const category = item.type === 'daily' ? kindOf(item.value.category) : item.value.category;
-    return category === 'home' ? 'Home' : 'Work';
+    return category === 'home' ? 'Personal' : 'Professional';
 }
 function solutionName(solutions: Solution[], id: string | null) {
     return id ? (solutions.find((solution) => solution.id === id)?.name ?? id) : null;
@@ -1379,8 +1379,8 @@ export function WorkbenchShell({
                         minPanelWidth={120}
                         value={space}
                         options={[
-                            { value: 'home', label: 'Home', icon: House },
-                            { value: 'work', label: 'Work', icon: Briefcase },
+                            { value: 'home', label: 'Personal', icon: House },
+                            { value: 'work', label: 'Professional', icon: Briefcase },
                         ]}
                         onChange={(value) => {
                             if (value !== 'home' && value !== 'work') return;
@@ -1574,8 +1574,8 @@ export function WorkbenchShell({
                             minPanelWidth={120}
                             value={space}
                             options={[
-                                { value: 'home', label: 'Home', icon: House },
-                                { value: 'work', label: 'Work', icon: Briefcase },
+                                { value: 'home', label: 'Personal', icon: House },
+                                { value: 'work', label: 'Professional', icon: Briefcase },
                             ]}
                             onChange={(value) => {
                                 if (value !== 'home' && value !== 'work') return;
@@ -2700,7 +2700,7 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                 </div>
                 <dl className="wb-shortcuts">
                     <div>
-                        <dt>Switch Home / Work</dt>
+                        <dt>Switch Personal / Professional</dt>
                         <dd>
                             <kbd>Alt</kbd>
                             <kbd>Shift</kbd>

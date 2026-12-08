@@ -46,8 +46,8 @@ test.describe('mobile topbar', () => {
         await page.goto('/notes');
         const activeSpace = page.locator('.wb-topbar .wb-mobile-space');
         await activeSpace.click();
-        await page.getByRole('option', { name: 'Home', exact: true }).click();
-        await expect(activeSpace).toHaveAccessibleName('Space: Home');
+        await page.getByRole('option', { name: 'Personal', exact: true }).click();
+        await expect(activeSpace).toHaveAccessibleName('Space: Personal');
         const [menuIcon, spaceIcon, viewTitle] = await Promise.all([
             page.locator('.wb-mobile-menu svg').boundingBox(),
             activeSpace.locator('svg').first().boundingBox(),
@@ -59,8 +59,8 @@ test.describe('mobile topbar', () => {
         expect(Math.abs(menuToSpaceGap - spaceToTitleGap)).toBeLessThan(1);
 
         await activeSpace.click();
-        await page.getByRole('option', { name: 'Work', exact: true }).click();
-        await expect(activeSpace).toHaveAccessibleName('Space: Work');
+        await page.getByRole('option', { name: 'Professional', exact: true }).click();
+        await expect(activeSpace).toHaveAccessibleName('Space: Professional');
         await openRail(page);
         await expect(rail(page).getByRole('button', { name: /^Space:/ })).toHaveCount(0);
     });

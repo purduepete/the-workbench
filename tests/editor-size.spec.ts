@@ -1,9 +1,9 @@
 import { closeDialog, expect, openNewEntry, openView, test } from './fixtures';
 import type { Space, View } from './fixtures';
 
-/** The unified editor opens from each kind of list: solutions (Home only), tasks, daily notes and global notes. */
+/** The unified editor opens from each kind of list: solutions (Personal only), tasks, daily notes and global notes. */
 const editors: { name: string; view: View; space?: Space }[] = [
-    { name: 'solution', view: 'Pinned', space: 'Home' },
+    { name: 'solution', view: 'Pinned', space: 'Personal' },
     { name: 'task', view: 'Tasks' },
     { name: 'daily note', view: 'Daily Notes' },
     { name: 'global note', view: 'Global' },

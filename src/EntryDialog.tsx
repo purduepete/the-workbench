@@ -270,7 +270,7 @@ function initialValues(target: EntryTarget) {
     };
 }
 
-/** Creates or edits a note, task or solution. The space comes from the global Home/Work selector. */
+/** Creates or edits a note, task or solution. The space comes from the global Personal/Professional selector. */
 export function EntryDialog({
     target,
     space,
@@ -703,7 +703,7 @@ export function EntryDialog({
                                 ) : (
                                     <span>
                                         <span className={`wb-dot wb-dot-${space}`} aria-hidden="true" />
-                                        {space === 'home' ? 'Home' : 'Work'}
+                                        {space === 'home' ? 'Personal' : 'Professional'}
                                     </span>
                                 )}
                                 <span aria-hidden="true">/</span>

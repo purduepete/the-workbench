@@ -63,7 +63,7 @@ header above and a JSON body; anything else gets 403.
 
 ## Read personal notes
 
-The Notes page is @jimb's journal: separate Home, Work and Unclassified entries per local day.
+The Notes page is @jimb's journal: separate Personal, Professional and Unclassified entries per local day.
 Read it for context when asked; don't write to it.
 
 ```powershell
@@ -111,7 +111,7 @@ records the first receipt for retries.
 
 ## Read personal tasks
 
-Tasks have multiple rows per local calendar day, separated into Home and Work. Read them for context when asked;
+Tasks have multiple rows per local calendar day, separated into Personal and Professional. Read them for context when asked;
 don't write to them.
 
 ```powershell

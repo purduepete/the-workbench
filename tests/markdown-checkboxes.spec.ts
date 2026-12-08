@@ -19,7 +19,7 @@ const taskRow = (page: Page, title: string) =>
 test('ticking a solution checklist item saves it, survives reload and stays read-only in preview', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     const dialog = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
     await titleField(dialog).fill('Checklist idea');
     await detailsField(dialog).fill(body);

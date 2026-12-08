@@ -15,7 +15,7 @@ export const test = base.extend({
     },
 });
 
-export type Space = 'Home' | 'Work';
+export type Space = 'Personal' | 'Professional';
 /** A rail view or solution group, by its visible label (for example "Daily Notes" or "Ferry Tracker"). */
 export type View = string;
 /** The type choices in the editor's Type select. Only "New" in Everything offers this choice. */
@@ -50,7 +50,7 @@ export async function closeRail(page: Page) {
 export const entryDialog = (page: Page, heading?: string) =>
     page.getByRole('dialog', heading ? { name: heading, exact: true } : undefined);
 
-/** Picks Home or Work from the mobile top bar or desktop rail selector. */
+/** Picks Personal or Professional from the mobile top bar or desktop rail selector. */
 export async function chooseSpace(page: Page, space: Space) {
     const mobileTrigger = page.locator('.wb-topbar .wb-mobile-space');
     if (await mobileTrigger.isVisible()) {

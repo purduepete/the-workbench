@@ -63,12 +63,12 @@ export interface NoteSaveInput {
     title: string;
     body: string;
     tags: string[];
-    /** The day a new Home or Work note is saved under. */
+    /** The day a new Personal or Professional note is saved under. */
     entryDate: string;
 }
 
 export interface NoteDialogProps {
-    /** The date a Home or Work note gets; a Global note has none. */
+    /** The date a Personal or Professional note gets; a Global note has none. */
     entryDate: string;
     note: EditableNote | undefined;
     initialKind: NoteKind;
@@ -82,11 +82,11 @@ export interface NoteDialogProps {
 const titleLimit = Math.min(journalLimits.title, globalNoteLimits.title);
 const noteKindOptions = [
     { value: 'global', label: 'Global' },
-    { value: 'home', label: 'Home' },
-    { value: 'work', label: 'Work' },
+    { value: 'home', label: 'Personal' },
+    { value: 'work', label: 'Professional' },
 ];
 
-/** Edits one note. Home and Work notes belong to a day; switching to Global removes the date. */
+/** Edits one note. Personal and Professional notes belong to a day; switching to Global removes the date. */
 export function NoteDialog({
     entryDate: initialEntryDate,
     note,

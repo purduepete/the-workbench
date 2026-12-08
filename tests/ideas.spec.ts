@@ -20,7 +20,7 @@ import {
 } from './fixtures';
 import type { Page } from './fixtures';
 
-/** Solutions exist only in Home, so each test starts in Home. */
+/** Solutions exist only in Personal, so each test starts in Personal. */
 const startInHome = (page: Page) => page.addInitScript(() => localStorage.setItem('the-workbench.shell-space', 'home'));
 
 /** Up to 900px wide the rail is off-canvas behind the navigation button. */

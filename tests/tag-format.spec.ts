@@ -5,7 +5,7 @@ for (const theme of ['midnight', 'light']) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.addInitScript((theme) => localStorage.setItem('the-workbench.theme-preference', theme), theme);
         await page.goto('/notes');
-        await chooseSpace(page, 'Home');
+        await chooseSpace(page, 'Personal');
         const idea = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
         await titleField(idea).fill(`Tag format ${theme} idea`);
         await addTags(idea, 'example');

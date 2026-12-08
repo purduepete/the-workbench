@@ -72,7 +72,7 @@ test('global notes show under Everything and Global in both spaces and stay glob
     await expect(note).toBeVisible();
 
     // Global notes are not filtered by space.
-    for (const space of ['Home', 'Work'] as const) {
+    for (const space of ['Personal', 'Professional'] as const) {
         await chooseSpace(page, space);
         await expect(note).toBeVisible();
     }
@@ -99,7 +99,9 @@ test('global notes show under Everything and Global in both spaces and stay glob
     expect(saved).toMatchObject({ body: 'Now a global note' });
     expect(entries.filter((value: { id: string }) => value.id === saved.id)).toEqual([]);
 });
-test('a day holds several titled notes in Work and Home and they delete one at a time', async ({ page }) => {
+test('a day holds several titled notes in Professional and Personal and they delete one at a time', async ({
+    page,
+}) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.install({ time: new Date('2026-11-06T12:00:00-08:00') });
     await page.goto('/notes');
@@ -110,19 +112,19 @@ test('a day holds several titled notes in Work and Home and they delete one at a
         await detailsField(dialog).fill(details);
         await saveEntry(page);
     };
-    await create('Work', 'Standup', 'Standup details');
-    await create('Work', 'Retro', 'Retro details');
-    await create('Home', '', 'Groceries to buy');
+    await create('Professional', 'Standup', 'Standup details');
+    await create('Professional', 'Retro', 'Retro details');
+    await create('Personal', '', 'Groceries to buy');
 
-    // The last note was saved in Home, so switch to Work: its list holds only the Work notes.
-    await chooseSpace(page, 'Work');
+    // The last note was saved in Personal, so switch to Professional: its list holds only the Professional notes.
+    await chooseSpace(page, 'Professional');
     await expect(row(page, 'Standup')).toBeVisible();
     await expect(row(page, 'Retro')).toBeVisible();
     await expect(row(page, 'Groceries to buy')).toHaveCount(0);
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await expect(row(page, 'Groceries to buy')).toBeVisible();
     await expect(row(page, 'Standup')).toHaveCount(0);
-    await chooseSpace(page, 'Work');
+    await chooseSpace(page, 'Professional');
 
     const retro = await openEntryEditor(page, 'Retro');
     await expect(titleField(retro)).toHaveValue('Retro');
@@ -138,7 +140,7 @@ test('a day holds several titled notes in Work and Home and they delete one at a
     await actions.getByRole('button', { name: 'Confirm delete', exact: true }).click();
     await expect(row(page, 'Standup')).toHaveCount(0);
 
-    await create('Home', '', 'Evening walk');
+    await create('Personal', '', 'Evening walk');
     await expect(row(page, 'Evening walk')).toBeVisible();
     await expect(page.locator('.local-badge')).toHaveText('Synced');
     const journal = await (await page.request.get('/api/journal')).json();
@@ -199,7 +201,7 @@ for (const theme of ['midnight', 'light']) {
         await detailsField(dialog).fill(`Daily work ${theme}`);
         await saveEntry(page);
 
-        const home = await startNew(page, 'Daily Notes', 'Home');
+        const home = await startNew(page, 'Daily Notes', 'Personal');
         await detailsField(home).fill(`Daily home ${theme}`);
         await addTags(home, 'home-tag');
         await saveEntry(page);
@@ -218,7 +220,7 @@ for (const theme of ['midnight', 'light']) {
         // Global notes show in both spaces.
         await expect(globalRow).toBeVisible();
         await backToList(page);
-        await chooseSpace(page, 'Work');
+        await chooseSpace(page, 'Professional');
         await expect(daily).toBeVisible();
         await expect(homeRow).toHaveCount(0);
         await expect(globalRow).toBeVisible();
@@ -245,7 +247,7 @@ for (const theme of ['midnight', 'light']) {
 
         // Emptying the details of a saved note deletes it after a confirmation.
         await backToList(page);
-        await chooseSpace(page, 'Home');
+        await chooseSpace(page, 'Personal');
         const homeEdit = await openEntryEditor(page, `Daily home ${theme}`);
         await detailsField(homeEdit).fill('');
         await homeEdit.getByRole('button', { name: 'Save', exact: true }).click();

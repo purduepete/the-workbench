@@ -41,7 +41,7 @@ for (const theme of ['midnight', 'light']) {
         await page.goto('/notes');
         // showRail checks the phone menu without waiting, so let the shell render first.
         await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
-        await chooseSpace(page, 'Home');
+        await chooseSpace(page, 'Personal');
         const title = `Original ${theme}`;
         const body = '**Copy these details**\n\n- First item\n- Second item';
         const dialog = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });

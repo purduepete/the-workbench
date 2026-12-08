@@ -110,7 +110,7 @@ test('moves selected steps from an edited undated task into a new dated task', a
     });
     expect(response.ok()).toBe(true);
     await page.goto('/tasks');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'No date');
     const sourceEditor = await editTask(page, 'Undated source');
     await titleField(sourceEditor).fill('Edited source');
@@ -161,7 +161,7 @@ for (const theme of ['midnight', 'light']) {
         await page.addInitScript((value) => localStorage.setItem('the-workbench.theme-preference', value), theme);
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.goto('/notes');
-        await chooseSpace(page, 'Home');
+        await chooseSpace(page, 'Personal');
         await openView(page, 'Tasks');
         const title = `Home ${theme}`;
         await add(page, title);
@@ -211,7 +211,7 @@ test('tasks list older months under their headers and the Date field picks a day
     await seed(request, 'Older', dayOffset(-14));
     await seed(request, 'Work tomorrow', dayOffset(1), 'work');
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'Tasks');
 
     await expect(taskRow(page, 'Current')).toBeVisible();
@@ -269,7 +269,7 @@ test('opening a task month keeps the other month open', async ({ page, request }
     await seed(request, 'Task this month', localDateKey(currentMonth));
     await seed(request, 'Task last month', localDateKey(previous));
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'Tasks');
     await clearDateFilter(page);
     const current = page.getByRole('button', { name: monthHeaderPattern(currentMonth) });
@@ -287,7 +287,7 @@ test('current week opens by default even when a future task exists', async ({ pa
     await seed(request, 'Current');
     await seed(request, 'Future', dayOffset(14));
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'Tasks');
     await expect(taskRow(page, 'Current')).toBeVisible();
 });
@@ -314,7 +314,7 @@ test('calendar Today selects the current day and closes only the calendar', asyn
 test('completing hides a task until Show done, and search filters the list', async ({ page, request }) => {
     for (const title of ['First', 'Second', 'Third']) await seed(request, title);
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'Tasks');
     await expect(page.locator('.wb-task-row')).toHaveCount(3);
     await taskRow(page, 'First').locator('.wb-task-check').click();

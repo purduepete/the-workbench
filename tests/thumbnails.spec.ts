@@ -34,10 +34,10 @@ test.afterAll(async () => {
 
 /** Each entry kind, where it is made and how its rows are named in the list. */
 const editors: { name: string; view: View; space: Space; kind?: EntryKind; api: string; task?: boolean }[] = [
-    { name: 'solution', view: 'Everything', space: 'Home', kind: 'Solution', api: 'ideas' },
-    { name: 'task', view: 'Tasks', space: 'Work', api: 'tasks', task: true },
-    { name: 'daily note', view: 'Daily Notes', space: 'Work', api: 'journal' },
-    { name: 'global note', view: 'Global', space: 'Work', api: 'global-notes' },
+    { name: 'solution', view: 'Everything', space: 'Personal', kind: 'Solution', api: 'ideas' },
+    { name: 'task', view: 'Tasks', space: 'Professional', api: 'tasks', task: true },
+    { name: 'daily note', view: 'Daily Notes', space: 'Professional', api: 'journal' },
+    { name: 'global note', view: 'Global', space: 'Professional', api: 'global-notes' },
 ];
 
 /** Opens a list row by title. Task rows also have a "Complete <title>" check button, so tasks match by their content. */

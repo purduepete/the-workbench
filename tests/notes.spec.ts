@@ -27,7 +27,7 @@ async function gotoNotes(page: Page) {
 
 test('undated task icon aligns with the global icon', async ({ page }) => {
     await gotoNotes(page);
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     const suffix = crypto.randomUUID().slice(0, 8);
     const updatedAt = new Date().toISOString();
     const headers = { Origin: new URL(page.url()).origin };
@@ -74,7 +74,7 @@ test('undated task icon aligns with the global icon', async ({ page }) => {
 
 test('calendar filters an inclusive range and preserves global notes', async ({ page }) => {
     await gotoNotes(page);
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     const now = new Date();
     const dates = [-1, 0, 1].map((offset) => {
         const date = new Date(now);
@@ -176,7 +176,7 @@ test('reader font size scales, persists, resets and stops at its limits', async 
 
 test('same-day note order syncs to another browser and title opens the editor', async ({ page, browser }) => {
     await page.goto('/notes');
-    await chooseSpace(page, 'Work');
+    await chooseSpace(page, 'Professional');
     const date = localDateKey();
     const suffix = crypto.randomUUID().slice(0, 8);
     const ids: string[] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -226,7 +226,7 @@ test('same-day note order syncs to another browser and title opens the editor', 
     try {
         const secondPage = await other.newPage();
         await secondPage.goto(page.url());
-        await chooseSpace(secondPage, 'Work');
+        await chooseSpace(secondPage, 'Professional');
         await expect
             .poll(() =>
                 secondPage
@@ -316,7 +316,7 @@ test('Everything orders the same date by type before update time', async ({ page
         expect(response.ok()).toBe(true);
     }
     await page.reload();
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'Everything');
     await expect
         .poll(() =>
@@ -379,7 +379,7 @@ test('month sections open and close independently', async ({ page }) => {
         expect(response.ok()).toBe(true);
     }
     await page.reload();
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await openView(page, 'Daily Notes');
     await clearDateFilter(page);
     const current = page.getByRole('button', { name: monthHeaderPattern(months[0]) });
@@ -472,10 +472,10 @@ async function expectMarkdownListMarkers(container: Locator) {
     }
 }
 
-test('new Home and Work notes show a Date field, and Global notes have none', async ({ page }) => {
+test('new Personal and Professional notes show a Date field, and Global notes have none', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/notes');
-    for (const space of ['Work', 'Home'] as const) {
+    for (const space of ['Professional', 'Personal'] as const) {
         const dialog = await openNewEntry(page, { space, view: 'Daily Notes' });
         await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
         await expect(dialog.locator('.entry-context')).toContainText(space);
@@ -685,7 +685,7 @@ test('editors keep text open through Escape, backdrop and browser Back', async (
     await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(dialog).toBeHidden();
 
-    await openNewEntry(page, { space: 'Home', view: 'Pinned' });
+    await openNewEntry(page, { space: 'Personal', view: 'Pinned' });
     const solutionDialog = entryDialog(page, 'New solution');
     await expect(solutionDialog).toHaveJSProperty('open', true);
     const solutionBox = await solutionDialog.boundingBox();
@@ -718,7 +718,7 @@ test('solution, note and task editors share the same desktop height', async ({ p
     test.setTimeout(120_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const editors = [
-        { space: 'Home' as const, view: 'Pinned', heading: 'New solution' },
+        { space: 'Personal' as const, view: 'Pinned', heading: 'New solution' },
         { space: undefined, view: 'Daily Notes', heading: 'New note' },
         { space: undefined, view: 'Global', heading: 'New note' },
         { space: undefined, view: 'Tasks', heading: 'New task' },
@@ -921,7 +921,7 @@ test('note editor fills the phone screen', async ({ page }) => {
 const detailsEditors = [
     ['Daily Notes', 'New note', undefined],
     ['Tasks', 'New task', undefined],
-    ['Pinned', 'New solution', 'Home'],
+    ['Pinned', 'New solution', 'Personal'],
 ] as const;
 
 for (const [view, heading, space] of detailsEditors) {
@@ -1253,7 +1253,7 @@ for (const { theme, width } of [
             }
         );
         await page.reload();
-        await chooseSpace(page, 'Home');
+        await chooseSpace(page, 'Personal');
         await openView(page, 'Daily Notes');
 
         const recentRow = page.locator('.wb-list-row', { hasText: recentBody });

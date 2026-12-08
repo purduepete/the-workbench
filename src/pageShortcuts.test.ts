@@ -82,7 +82,7 @@ describe('saved filters', () => {
         return values;
     };
 
-    it('remembers the notes filter and falls back to Work for unknown or retired values', () => {
+    it('remembers the notes filter and falls back to Professional for unknown or retired values', () => {
         const values = storage();
         expect(readNoteFilter()).toBe('work');
         expect(writeNoteFilter('global')).toBeNull();

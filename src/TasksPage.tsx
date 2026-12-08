@@ -65,7 +65,7 @@ function TaskCategories<T extends TaskSection>({
                         onClick={() => onChange(category)}
                     >
                         <Icon size={13} aria-hidden="true" />
-                        {category === 'work' ? 'Work' : 'Home'}
+                        {category === 'work' ? 'Professional' : 'Personal'}
                     </button>
                 );
             })}
@@ -213,8 +213,8 @@ export function TaskDialog({
                             className="chip-select"
                             value={section}
                             options={[
-                                { value: 'home', label: 'Home' },
-                                { value: 'work', label: 'Work' },
+                                { value: 'home', label: 'Personal' },
+                                { value: 'work', label: 'Professional' },
                             ]}
                             onChange={(value) => setSection(value as TaskCategory)}
                         />

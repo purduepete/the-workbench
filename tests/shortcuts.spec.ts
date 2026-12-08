@@ -9,7 +9,7 @@ test('the home page is Notes', async ({ page }) => {
 
 test('E, S, N and T select views, but not while typing or in a dialog', async ({ page }) => {
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await page.goto('/ideas');
     await expect(page.locator('.wb-view-title')).toHaveText('Solutions');
     await page.keyboard.press('n');
@@ -42,18 +42,21 @@ test('E, S, N and T select views, but not while typing or in a dialog', async ({
 
 test('the space and the done-task filter are remembered after a reload', async ({ page }) => {
     await page.goto('/tasks');
-    await chooseSpace(page, 'Home');
-    await page.getByRole('button', { name: /^(Show( \d+)? done|Hide done)$/ }).click();
-    await expect(page.getByRole('button', { name: 'Hide done', exact: true })).toBeVisible();
+    await chooseSpace(page, 'Personal');
+    await page
+        .getByRole('button', { name: /^(Show( \d+)? done|Hide done)$/ })
+        .filter({ visible: true })
+        .click();
+    await expect(page.getByRole('button', { name: 'Hide done', exact: true }).filter({ visible: true })).toBeVisible();
 
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Hide done', exact: true })).toBeVisible();
-    await expect(rail(page).getByRole('button', { name: /^Space: / })).toHaveAccessibleName('Space: Home');
+    await expect(page.getByRole('button', { name: 'Hide done', exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(rail(page).getByRole('button', { name: /^Space: / })).toHaveAccessibleName('Space: Personal');
 });
 
 test('arrows select visible rows and update the reader without wrapping or interrupting editing', async ({ page }) => {
     await page.goto('/tasks');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     const prefix = `Arrow ${crypto.randomUUID().slice(0, 8)}`;
     for (let index = 0; index < 3; index++) {
         const response = await page.request.post('/api/tasks/mutations', {

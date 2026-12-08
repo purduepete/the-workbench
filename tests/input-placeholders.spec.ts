@@ -3,10 +3,10 @@ import { chooseSpace, closeDialog, expect, openNewEntry, openView, tagsField, te
 test('only search fields and the editor title show placeholders', async ({ page }) => {
     await page.goto('/notes');
     for (const [space, view] of [
-        ['Home', 'Pinned'],
-        ['Work', 'Tasks'],
-        ['Work', 'Daily Notes'],
-        ['Work', 'Global'],
+        ['Personal', 'Pinned'],
+        ['Professional', 'Tasks'],
+        ['Professional', 'Daily Notes'],
+        ['Professional', 'Global'],
     ] as const) {
         await chooseSpace(page, space);
         await openView(page, view);

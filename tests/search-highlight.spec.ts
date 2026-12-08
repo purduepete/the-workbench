@@ -13,7 +13,7 @@ test('search highlights matching text in solutions, notes and tasks and clears w
     const word = `Zephyr${crypto.randomUUID().slice(0, 6)}`;
 
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     const idea = await openNewEntry(page, { view: 'Everything', kind: 'Solution' });
     await titleField(idea).fill(`${word} idea`);
     await detailsField(idea).fill(`Has **${word.toLowerCase()}** in bold.`);

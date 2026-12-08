@@ -86,7 +86,7 @@ test('OneDrive runtime settings allow only the configured Microsoft endpoints an
 
 test('reopens offline, keeps edits, and syncs them once on reconnect', async ({ page, context }) => {
     await page.goto('/notes');
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await page.goto('/ideas');
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();

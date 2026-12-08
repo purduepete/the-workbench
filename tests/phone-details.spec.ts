@@ -19,15 +19,15 @@ const body = Array.from(
 ).join('\n\n');
 
 for (const [name, view, space] of [
-    ['notes', 'Daily Notes', 'Work'],
-    ['tasks', 'Tasks', 'Work'],
-    ['solutions', 'Pinned', 'Home'],
+    ['notes', 'Daily Notes', 'Professional'],
+    ['tasks', 'Tasks', 'Professional'],
+    ['solutions', 'Pinned', 'Personal'],
 ] as const) {
     test(`${name} editor controls fit their rows at phone and larger widths`, async ({ page }) => {
         await page.goto('/notes');
         // The phone rail is found only after the app mounts, so wait before opening it.
         await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
-        if (space === 'Home') await chooseSpace(page, 'Home');
+        if (space === 'Personal') await chooseSpace(page, 'Personal');
         await openView(page, view);
         await page.getByRole('button', { name: 'New', exact: true }).tap();
         const dialog = page.getByRole('dialog');
@@ -159,7 +159,7 @@ test('reader font controls stay aligned with a wrapped title on a phone', async 
 test('solution details stay readable in the reader after editing on a phone', async ({ page }) => {
     await page.goto('/notes');
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
-    await chooseSpace(page, 'Home');
+    await chooseSpace(page, 'Personal');
     await page.goto('/ideas');
     await page.getByRole('button', { name: 'New', exact: true }).tap();
     const dialog = page.getByRole('dialog');
