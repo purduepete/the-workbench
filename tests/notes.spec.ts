@@ -25,6 +25,53 @@ async function gotoNotes(page: Page) {
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 }
 
+test('undated task icon aligns with the global icon', async ({ page }) => {
+    await gotoNotes(page);
+    await chooseSpace(page, 'Home');
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const updatedAt = new Date().toISOString();
+    const headers = { Origin: new URL(page.url()).origin };
+    const global = await page.request.post('/api/global-notes/mutations', {
+        headers,
+        data: {
+            kind: 'save',
+            mutationId: crypto.randomUUID(),
+            id: crypto.randomUUID(),
+            baseVersion: 0,
+            title: `Global ${suffix}`,
+            body: '',
+            tags: [],
+            updatedAt,
+            editedLabel: '01/01/2026 12:00',
+        },
+    });
+    expect(global.ok()).toBe(true);
+    const task = await page.request.post('/api/tasks/mutations', {
+        headers,
+        data: {
+            kind: 'save',
+            mutationId: crypto.randomUUID(),
+            id: crypto.randomUUID(),
+            taskDate: null,
+            category: 'home',
+            title: `Undated ${suffix}`,
+            body: '',
+            updatedAt,
+        },
+    });
+    expect(task.ok()).toBe(true);
+    await page.reload();
+    const row = (title: string) => page.locator('.wb-list-row').filter({ hasText: title });
+    const globalIcon = row(`Global ${suffix}`).locator('svg[aria-label="Global"]');
+    const undatedIcon = row(`Undated ${suffix}`).locator('svg[aria-label="No date"]');
+    await expect(globalIcon).toBeVisible();
+    await expect(undatedIcon).toHaveClass(/lucide-calendar-off/);
+    await expect(undatedIcon).toBeVisible();
+    const globalBox = await globalIcon.boundingBox();
+    const undatedBox = await undatedIcon.boundingBox();
+    expect(undatedBox?.x).toBe(globalBox?.x);
+});
+
 test('calendar filters an inclusive range and preserves global notes', async ({ page }) => {
     await gotoNotes(page);
     await chooseSpace(page, 'Home');

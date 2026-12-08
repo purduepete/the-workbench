@@ -88,6 +88,40 @@
     box-sizing: border-box;
 }
 
+@media (hover: hover) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: #9ca3af transparent;
+    }
+
+    :root:not(.light) * {
+        scrollbar-color: #4b5563 transparent;
+    }
+
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        border-radius: 4px;
+        background: #9ca3af;
+    }
+
+    :root:not(.light) ::-webkit-scrollbar-thumb {
+        background: #4b5563;
+    }
+
+    ::-webkit-scrollbar-thumb:hover,
+    :root:not(.light) ::-webkit-scrollbar-thumb:hover {
+        background: #6b7280;
+    }
+}
+
 html {
     min-width: 320px;
     min-height: 100%;
@@ -2729,7 +2763,6 @@ div.markdown-task-text {
     padding: 6px 30px 8px 12px;
     background: var(--accent-soft);
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
 }
 
 .commentary-mode {
@@ -2763,7 +2796,6 @@ div.markdown-task-text {
         Consolas,
         monospace;
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
 }
 
 .commentary-body {
@@ -4449,7 +4481,8 @@ div.markdown-task-text {
     color: var(--muted);
 }
 .wb-month-rows .wb-cell-date,
-.wb-evergreen-group .wb-cell-date {
+.wb-evergreen-group .wb-cell-date,
+.wb-undated-group .wb-cell-date {
     padding-left: 33px;
 }
 .wb-cell-title {

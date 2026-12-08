@@ -1741,7 +1741,9 @@ export function WorkbenchShell({
                                                     ? 'wb-month-rows'
                                                     : group === 'evergreen'
                                                       ? 'wb-evergreen-group'
-                                                      : undefined
+                                                      : group === 'undated'
+                                                        ? 'wb-undated-group'
+                                                        : undefined
                                             }
                                             aria-label={label}
                                         >
@@ -1860,7 +1862,12 @@ export function WorkbenchShell({
                                                                             <Pin size={12} aria-label="Pinned" />
                                                                         ) : item.date ? (
                                                                             shortDate(item.date)
-                                                                        ) : null}
+                                                                        ) : (
+                                                                            <CalendarOff
+                                                                                size={12}
+                                                                                aria-label="No date"
+                                                                            />
+                                                                        )}
                                                                     </span>
                                                                     <span className="wb-cell-title">
                                                                         <i className={`wb-dot ${dotClass(item)}`} />
