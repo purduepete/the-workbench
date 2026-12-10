@@ -171,7 +171,7 @@ Add these **Single-page application** redirect URIs (not Web redirects):
 
 - `http://127.0.0.1:4181/onedrive-auth.html` for the local review preview.
 - `http://127.0.0.1:4179/onedrive-auth.html` for Vite development.
-- `https://the-workbench.jimlertech.com/onedrive-auth.html`.
+- `https://the-workbench.headlonglabs.com/onedrive-auth.html`.
 - `https://jimbrownhome1.tail8ad282.ts.net:8802/onedrive-auth.html`.
 
 Configure the API process, or the host's existing `shared\secrets\app.env`, with
@@ -345,13 +345,13 @@ the entry and opens it in a new tab. It replaces the old Create task action for 
   `https://github.com/<owner>/<repo>` addresses count; anything else is `null`. Issue creation reads the directory again
   and fails with 503 if it cannot.
 - **Tokens.** One fine-grained token per owner (Issues read/write, Metadata read) in the app's secret file:
-  `GITHUB_TOKEN_PURDUEPETE` and `GITHUB_TOKEN_JIMLERTECH`. The owner-to-variable map is fixed in code. Tokens are never
+  `GITHUB_TOKEN_PURDUEPETE` and `GITHUB_TOKEN_HEADLONGLABS`. The owner-to-variable map is fixed in code. Tokens are never
   logged or returned. The server calls only `https://api.github.com`.
 - **Issue.** The title and Markdown details are the entry's at the moment of the request. The issue gets the `factory`
   label (created when missing) and a hidden `<!-- the-workbench:idea:<id>:claim:<claim> -->` marker.
 - **Images.** GitHub can't load images behind Cloudflare Access, so each uploaded image in the details becomes a link,
   `[Image: <alt>](<PUBLIC_ORIGIN>/api/images/<id>)`, that opens after the Access sign-in. Other links to uploaded
-  images become absolute. `PUBLIC_ORIGIN` (`https://the-workbench.jimlertech.com` in the manifest) must be a bare
+  images become absolute. `PUBLIC_ORIGIN` (`https://the-workbench.headlonglabs.com` in the manifest) must be a bare
   http(s) origin; without it the details are sent unchanged.
 - **One issue per entry.** The link lives in `public.idea_github_issues` (migration `010`, schema version 9), separate
   from the entry, so editing, moving or deleting the entry never changes it. A claim row is written before GitHub is

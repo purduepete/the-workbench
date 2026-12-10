@@ -11,7 +11,7 @@ test('loads under the production CSP without violations in light and midnight', 
     });
     const response = await page.goto('/ideas');
     const csp = response?.headers()['content-security-policy'] ?? '';
-    expect(csp).toContain("frame-ancestors 'self' https://site-dock.jimlertech.com");
+    expect(csp).toContain("frame-ancestors 'self' https://site-dock.headlonglabs.com");
     expect(csp).toMatch(/script-src 'self' 'sha256-/);
     expect(response?.headers()['x-frame-options']).toBeUndefined();
     await expect(page.locator('html')).toHaveClass(/theme-midnight/);

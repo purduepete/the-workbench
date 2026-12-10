@@ -152,7 +152,7 @@ export function createGithubClient(timeoutMs = 15_000): GithubClient {
 export function githubTokenFor(env: NodeJS.ProcessEnv): (owner: string) => string | undefined {
     const tokens: Record<string, string | undefined> = {
         purduepete: env.GITHUB_TOKEN_PURDUEPETE,
-        jimlertech: env.GITHUB_TOKEN_JIMLERTECH,
+        headlonglabs: env.GITHUB_TOKEN_HEADLONGLABS,
     };
     return (owner) => {
         const key = owner.toLowerCase();

@@ -559,9 +559,9 @@ describe('repository and token lookup', () => {
     });
 
     it('uses a fixed owner allowlist without regard to case', () => {
-        const tokenFor = githubTokenFor({ GITHUB_TOKEN_PURDUEPETE: 'a', GITHUB_TOKEN_JIMLERTECH: 'b' });
+        const tokenFor = githubTokenFor({ GITHUB_TOKEN_PURDUEPETE: 'a', GITHUB_TOKEN_HEADLONGLABS: 'b' });
         expect(tokenFor('PurduePete')).toBe('a');
-        expect(tokenFor('jimlertech')).toBe('b');
+        expect(tokenFor('headlonglabs')).toBe('b');
         expect(tokenFor('stranger')).toBeUndefined();
         expect(tokenFor('constructor')).toBeUndefined();
         expect(githubTokenFor({})('purduepete')).toBeUndefined();

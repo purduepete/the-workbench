@@ -27,9 +27,9 @@
       "PORT": "8802",
       "STORAGE_BACKEND": "postgresql",
       "SOLUTIONS_SOURCE": "http://127.0.0.1:18798/sites.json",
-      "ALLOWED_ORIGINS": "https://the-workbench.jimlertech.com,https://jimbrownhome1.tail8ad282.ts.net:8802,http://127.0.0.1:8802",
+      "ALLOWED_ORIGINS": "https://the-workbench.headlonglabs.com,https://jimbrownhome1.tail8ad282.ts.net:8802,http://127.0.0.1:8802",
       "IMAGE_DIRECTORY": "{data}\\images",
-      "PUBLIC_ORIGIN": "https://the-workbench.jimlertech.com"
+      "PUBLIC_ORIGIN": "https://the-workbench.headlonglabs.com"
     },
     "secretFile": "app.env",
     "stopFileEnvironment": "SOLUTIONDEPLOY_STOP_FILE"
@@ -37,6 +37,6 @@
   "readiness": { "path": "/api/health", "expected": { "ok": true }, "timeoutSeconds": 60 },
   "state": [],
   "managedState": [{ "source": "data\\images", "target": "data\\images", "kind": "directory", "required": false }],
-  "routes": [{ "hostname": "the-workbench.jimlertech.com" }],
+  "routes": [{ "hostname": "the-workbench.headlonglabs.com" }],
   "source": { "host": "jimbrownhome1", "root": "C:\\ProgramData\\SolutionDeploy\\apps\\the-workbench", "tasks": [] }
 }

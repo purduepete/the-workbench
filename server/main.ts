@@ -49,7 +49,7 @@ const csp = [
     "object-src 'none'",
     "base-uri 'self'",
     // Site Dock embeds this app from both of its access paths.
-    "frame-ancestors 'self' https://site-dock.jimlertech.com https://jimbrownhome1.tail8ad282.ts.net:8790",
+    "frame-ancestors 'self' https://site-dock.headlonglabs.com https://jimbrownhome1.tail8ad282.ts.net:8790",
 ].join('; ');
 let pool: pg.Pool | null = null;
 let store: IdeasStore;
