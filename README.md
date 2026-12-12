@@ -12,7 +12,7 @@ Everything includes tasks in the current space, using the Tasks view's completed
 On the same date, Everything lists daily notes first, then tasks, then solution entries.
 The calendar below Tags filters by date, with today selected initially. Click a date and Shift-click another for an
 inclusive range; on touch screens, tap the first and last dates. Clear shows all dates, and Today selects today.
-Calendar counts reflect the active view, space, search, tags and completion filter before the date filter.
+Calendar counts reflect the active view, space, company, search, tags and completion filter before the date filter.
 Global notes and undated tasks remain visible regardless of the date filter. Solution entries use their last-updated date.
 Filtered months show all matching dates. When the date filter is cleared, month sections show today, the preceding 4
 local calendar days, and future entries; expand a month to show older entries. The Previews button shows or hides
@@ -22,6 +22,12 @@ Use the minus and plus buttons beside the reader title to change its text size f
 Use 100% to reset it. The setting is saved in the current browser.
 Drag the handle beside a dated note to reorder notes on the same day and in the same Personal or Professional space.
 The order syncs across devices; clear search and tag filters before reordering.
+Tasks and daily notes have a company. The company filter in the navigation applies to both spaces; Global notes and
+solution entries remain visible. Switching spaces resets the filter to that space's default, or all companies if it
+has no default. Clear the company filter before reordering notes.
+Use the gear beside the filter to manage companies and choose both space defaults. Each company's gear can rename,
+archive, restore or delete an unused company. A company used by a task or note cannot be deleted. Moving an entry between spaces keeps its company,
+and a split task inherits its source task's company.
 Tasks may be undated, and their dates can be changed or cleared. No date in the left rail shows undated tasks.
 In the task reader, activate a checklist step to cycle through open, complete, and skipped.
 Skipped steps are struck out and excluded from the progress total. Activating a skipped step reopens it.
@@ -48,6 +54,12 @@ Retry receipts prevent a repeated upload from applying twice; the conflict rules
 Offline data is specific to each browser and origin. The Cloudflare and Tailscale URLs have separate caches.
 An unvisited URL cannot open offline, and clearing browser storage removes its cached records and unsent changes.
 Manage solutions needs a connection; offline idea editors use the last downloaded solution list.
+Managing companies also needs a connection. Company assignments use a separate outbox and need a previously
+downloaded company list. If an assignment conflicts with a change on the server, the saved choice remains on this
+device for review; retry applies it against the current assignment, or discard keeps the server assignment.
+When no company list is cached, tasks and daily notes can still be saved offline. New entries receive the space's
+current default when they sync; edits leave the existing company unchanged. A draft with a saved company choice
+requires the company list before it can be saved.
 Network requests time out after 10 seconds rather than holding refresh and sync indefinitely.
 
 New and edit dialogs focus the dialog on iPhone and iPad, including iPads using a desktop user agent.
@@ -387,19 +399,45 @@ and moves the schema to version 8.
 schema to version 9. Existing tables are unchanged.
 `011_undated_tasks.sql` permits undated tasks and adds date-move receipt fields, moving the schema to version 10.
 `012_note_order.sql` adds same-day note ordering and mutation receipts, moving the schema to version 11.
+`013_companies.sql` adds the shared company list, space defaults and assignment receipts, and moves the schema to
+version 12. It assigns Microsoft to existing Professional tasks and notes, and Headlong Labs to Personal tasks and
+notes and Unclassified daily notes. Global notes and solution entries are unchanged.
 Apply pending migrations through
 the reviewed database-change procedure in `Deployment.md` (stop the app, apply them in order as the migrator,
 re-run the `Manage-Postgres.ps1` grant plan, then release). The server reports not ready until all tables
-exist at schema version 11, including daily note ids and titles, ordering and receipt tables, comments, idea priority
+exist at schema version 12, including daily note ids and titles, ordering and receipt tables, comments, idea priority
 and issue links.
 
-`TEST_DATABASE_URL` runs `tests/journal-postgres.test.ts` against a disposable local database. It drops and recreates
-`public`, so it requires loopback port 55450, database `the_workbench_test`, user `workbench_test`, and no URL
-connection overrides. Independently review the target and DDL before running it:
+An application rollback to a version requiring schema 11 needs a separately reviewed database compatibility
+procedure. Preserve the company tables and columns, stop writes and take a backup before changing schema metadata.
+The older app cannot display company data. A task split by older server code receives the current category default
+rather than its source task's company; the mutation receipt does not identify that source. Do not resume writes on
+the older release without a reviewed way to preserve or reconcile assignments. Until then, keep maintenance in
+place and forward-fix using schema-12-compatible code.
+
+`TEST_DATABASE_URL` runs `tests/journal-postgres.test.ts` against a fresh disposable local PostgreSQL instance. It
+creates tables and the cluster-wide `sd_the_workbench_runtime` role, so it requires loopback port 55450, database
+`the_workbench_test`, user `workbench_test`, an empty `public` schema, and no URL or inherited `PG` overrides.
+Start a new container for each run. Independently review the target and DDL before running. Verify Docker's
+local context, the free port, the exact container ID, loopback-only binding, and fresh anonymous storage. Confirm
+that the host endpoint reports the same PostgreSQL system identifier as the verified container:
 
 ```powershell
-docker run -d --rm --name the-workbench-pgtest -e POSTGRES_USER=workbench_test -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=the_workbench_test -p 127.0.0.1:55450:5432 postgres:17-alpine
-$env:TEST_DATABASE_URL = 'postgres://workbench_test:localtest@localhost:55450/the_workbench_test'
-npx vitest run tests/journal-postgres.test.ts
-docker stop the-workbench-pgtest
+$imageId = docker image inspect postgres:17-alpine --format '{{.Id}}'
+if ($LASTEXITCODE -ne 0 -or $imageId -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Local image is unavailable.' }
+$containerId = docker run -d --rm --pull never --name the-workbench-pgtest -e POSTGRES_USER=workbench_test -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=the_workbench_test -p 127.0.0.1:55450:5432 $imageId
+if ($LASTEXITCODE -ne 0 -or $containerId -cnotmatch '^[a-f0-9]{64}$') { throw 'Inspect the fixture before cleanup or retry.' }
+try {
+    # Verify the container ID, image, port binding, and storage before continuing.
+    docker exec $containerId pg_isready -h 127.0.0.1 -p 5432 -U workbench_test -d the_workbench_test
+    if ($LASTEXITCODE -ne 0) { throw 'Final PostgreSQL server is not ready.' }
+    $env:TEST_DATABASE_URL = 'postgres://workbench_test:localtest@127.0.0.1:55450/the_workbench_test'
+    $env:TEST_POSTGRES_SYSTEM_IDENTIFIER = docker exec $containerId psql -U workbench_test -d the_workbench_test -Atc 'SELECT system_identifier FROM pg_control_system()'
+    $endpointId = node -e "const {Client}=require('pg'); (async()=>{const c=new Client({connectionString:process.env.TEST_DATABASE_URL});try{await c.connect();console.log((await c.query('SELECT system_identifier FROM pg_control_system()')).rows[0].system_identifier)}finally{await c.end()}})().catch(()=>process.exitCode=1)"
+    if ($LASTEXITCODE -ne 0 -or $endpointId -ne $env:TEST_POSTGRES_SYSTEM_IDENTIFIER) { throw 'Fixture endpoint identity differs.' }
+    npx vitest run tests/journal-postgres.test.ts
+} finally {
+    Remove-Item Env:\TEST_DATABASE_URL, Env:\TEST_POSTGRES_SYSTEM_IDENTIFIER -ErrorAction SilentlyContinue
+    docker stop $containerId
+}
 ```

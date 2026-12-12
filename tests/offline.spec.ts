@@ -94,7 +94,8 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
     expect(tasks.find((value) => value.title === taskTitle)).toMatchObject({ completed: true });
 });
 
-test('a cached shell without downloaded records still allows offline capture', async ({ page, context }) => {
+test('a cached shell without downloaded records still allows offline capture', async ({ page, context, request }) => {
+    test.setTimeout(60_000);
     await page.goto('/notes');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     await page.evaluate(() => localStorage.clear());
@@ -118,6 +119,24 @@ test('a cached shell without downloaded records still allows offline capture', a
     await saveEntry(page);
     await page.reload();
     await expect(page.locator('.wb-task-content', { hasText: 'First local offline task' })).toBeVisible();
+    await context.setOffline(false);
+    await expect(page.locator('.local-badge')).toHaveText('Synced', { timeout: 45_000 });
+    const { tasks } = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
+    const { entries } = (await (await request.get('/api/journal')).json()) as { entries: ServerJournalEntry[] };
+    const taskId = tasks.find((item) => item.title === 'First local offline task')?.id;
+    const noteId = entries.find((item) => item.body === 'First local offline journal')?.id;
+    expect(taskId).toBeDefined();
+    expect(noteId).toBeDefined();
+    const companies = (await (await request.get('/api/companies')).json()) as {
+        defaults: { home: string };
+        assignments: { itemKind: string; itemId: string; companyId: string | null }[];
+    };
+    expect(companies.assignments).toEqual(
+        expect.arrayContaining([
+            { itemKind: 'task', itemId: taskId, companyId: companies.defaults.home },
+            { itemKind: 'journal', itemId: noteId, companyId: companies.defaults.home },
+        ])
+    );
 });
 
 test('stalled API requests time out, preserve a queued edit and recover without an online event', async ({ page }) => {

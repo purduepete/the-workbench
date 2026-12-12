@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { MemoryCompanyStore, PostgresCompanyStore } from './companies.js';
+import type { CompanyStore } from './companies.js';
 import type { Pool, PoolClient } from 'pg';
 import type {
     IdeaFields,
@@ -37,7 +39,7 @@ import {
 import type { CurrentEntry } from '../shared/journal.js';
 import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from '../shared/tasks.js';
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
 export interface IssueLinkRecord {
@@ -63,6 +65,7 @@ export const toGithubIssue = (link: IssueLinkRecord | null | undefined): GithubI
         : null;
 
 export interface IdeasStore {
+    readonly companies: CompanyStore;
     list(): Promise<ServerIdea[]>;
     getIdea(id: string): Promise<ServerIdea | null>;
     getIssueLink(ideaId: string): Promise<IssueLinkRecord | null>;
@@ -260,6 +263,10 @@ export class MemoryIdeasStore implements IdeasStore {
     private readonly globalNoteReceipts = new Map<string, GlobalNoteReceipt>();
     private readonly tasks = new Map<string, ServerTask>();
     private readonly taskReceipts = new Map<string, TaskReceipt>();
+    readonly companies = new MemoryCompanyStore((kind, id) => {
+        const item = kind === 'task' ? this.tasks.get(id) : this.journal.get(id);
+        return !!item && !item.deleted;
+    });
     private readonly issueLinks = new Map<string, IssueLinkRecord>();
     private readonly comments = new Map<string, ServerJournalComment>();
     private readonly commentReceipts = new Map<string, JournalCommentReceipt>();
@@ -334,6 +341,13 @@ export class MemoryIdeasStore implements IdeasStore {
             const existing = mutation.kind === 'reorder' ? undefined : this.tasks.get(mutation.id);
             const outcome = changeTasks(tasks, mutation, existing);
             for (const task of tasks) this.tasks.set(task.id, task);
+            if (outcome === 'created' && (mutation.kind === 'save' || mutation.kind === 'split'))
+                this.companies.created(
+                    'task',
+                    mutation.id,
+                    mutation.category,
+                    mutation.kind === 'split' ? mutation.sourceId : undefined
+                );
             receipt = {
                 outcome,
                 taskDate: mutation.taskDate,
@@ -515,6 +529,8 @@ export class MemoryIdeasStore implements IdeasStore {
         const receipt = this.journalReceipts.get(mutation.mutationId) ?? this.writeJournal(mutation);
         this.journalReceipts.set(mutation.mutationId, receipt);
         const entry = this.journal.get(receipt.id);
+        if (receipt.outcome === 'created' && entry)
+            this.companies.created('journal', entry.id, entry.category === 'work' ? 'work' : 'home');
         return { ...receipt, entry: entry ? copyEntry(entry) : null };
     }
 
@@ -855,7 +871,11 @@ const toTask = (row: TaskRow): ServerTask => ({
 });
 
 export class PostgresIdeasStore implements IdeasStore {
-    constructor(private readonly pool: Pool) {}
+    readonly companies: PostgresCompanyStore;
+
+    constructor(private readonly pool: Pool) {
+        this.companies = new PostgresCompanyStore(pool);
+    }
 
     async listTasks(): Promise<ServerTask[]> {
         const result = await this.pool.query<TaskRow>(
@@ -913,6 +933,7 @@ export class PostgresIdeasStore implements IdeasStore {
         const client = await this.pool.connect();
         try {
             await client.query('BEGIN');
+            await client.query("SELECT pg_advisory_xact_lock(hashtext('the-workbench:companies'))");
             // Category transfers and reorders share the entire day's lock, including first inserts.
             const previous =
                 mutation.kind === 'save'
@@ -970,6 +991,12 @@ export class PostgresIdeasStore implements IdeasStore {
                     [added.id, added.taskDate, added.category, added.title, added.body, added.position, added.createdAt]
                 );
                 if (!inserted.rowCount) outcome = 'kept';
+                else if (mutation.kind === 'split')
+                    await client.query(
+                        `UPDATE public.tasks SET company_id = (SELECT company_id FROM public.tasks WHERE id = $2)
+                         WHERE id = $1`,
+                        [mutation.id, mutation.sourceId]
+                    );
             }
             const changed =
                 outcome === 'kept'
@@ -1123,6 +1150,12 @@ export class PostgresIdeasStore implements IdeasStore {
         await this.pool.query(
             'SELECT mutation_id, has_previous, previous_task_date FROM public.task_mutations LIMIT 1'
         );
+        await this.pool.query('SELECT id FROM public.companies LIMIT 1');
+        await this.pool.query('SELECT category, company_id FROM public.company_defaults LIMIT 1');
+        await this.pool.query('SELECT company_id FROM public.tasks LIMIT 1');
+        await this.pool.query('SELECT company_id FROM public.journal_entries LIMIT 1');
+        await this.pool.query('SELECT mutation_id FROM public.company_mutations LIMIT 1');
+        await this.pool.query('SELECT mutation_id FROM public.company_assignment_mutations LIMIT 1');
     }
 
     async listJournal(): Promise<ServerJournalEntry[]> {
@@ -1577,6 +1610,7 @@ export class PostgresIdeasStore implements IdeasStore {
         const client = await this.pool.connect();
         try {
             await client.query('BEGIN');
+            await client.query("SELECT pg_advisory_xact_lock(hashtext('the-workbench:companies'))");
             const prior = await this.journalReceipt(client, mutation.mutationId);
             const receipt = prior ?? (await this.writeJournal(client, mutation));
             if (!prior) {

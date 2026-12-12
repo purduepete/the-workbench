@@ -201,6 +201,8 @@ test('same-day note order syncs to another browser and title opens the editor', 
         expect(response.ok()).toBe(true);
     }
     await page.reload();
+    await page.getByRole('button', { name: 'Filter by company: Microsoft', exact: true }).click();
+    await page.getByRole('option', { name: 'All companies', exact: true }).click();
     const handle = page.getByRole('button', { name: `Move ${titles[1]}`, exact: true });
     await handle.focus();
     await page.keyboard.press('Space');

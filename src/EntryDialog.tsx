@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { CSSProperties, FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
     Boxes,
+    Building2,
     CircleDot,
     FileText,
     Globe,
@@ -15,6 +16,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { globalNoteLimits, journalLimits, limits as ideaLimits } from '../shared/contracts';
 import type { Solution } from '../shared/contracts';
+import type { Company } from '../shared/companies';
 import { defaultPriority, statusForSolution } from '../shared/status';
 import { taskLimits } from '../shared/tasks';
 import type { ServerTask } from '../shared/tasks';
@@ -84,8 +86,18 @@ export interface EntryDialogProps {
     /** When the saved entry was created and last edited; absent for new entries. */
     details?: { createdAt?: string; updatedAt?: string };
     solutions: Solution[];
-    onSaveNote: (input: NoteSaveInput) => string | null;
-    onSaveTask: (input: TaskInput) => string | null;
+    companies: Company[] | null;
+    initialCompany: string | null;
+    onSaveNote: (
+        input: NoteSaveInput,
+        companyId: string | null | undefined,
+        expectedCompanyId: string | null
+    ) => string | null;
+    onSaveTask: (
+        input: TaskInput,
+        companyId: string | null | undefined,
+        expectedCompanyId: string | null
+    ) => string | null;
     onSaveSolution: (input: IdeaInput) => string | null;
     onSelectTaskSteps: (task: ServerTask, edits: { title: string; body: string; taskDate: string | null }) => void;
     onDelete: () => string | null;
@@ -116,6 +128,7 @@ interface Draft {
     kind?: TypeChoice;
     /** The entry's server updatedAt when editing began; a different value now means the draft is stale. */
     base?: string;
+    companyId?: string | null;
 }
 const readDraft = (key: string): Draft | null => {
     try {
@@ -137,6 +150,10 @@ const readDraft = (key: string): Draft | null => {
                 body: value.body,
                 tags: value.tags,
                 savedAt: value.savedAt,
+                companyId:
+                    'companyId' in value && (typeof value.companyId === 'string' || value.companyId === null)
+                        ? value.companyId
+                        : undefined,
                 base: 'base' in value && typeof value.base === 'string' ? value.base : undefined,
                 kind:
                     'kind' in value && typeof value.kind === 'string' && value.kind in choiceLabels
@@ -278,6 +295,8 @@ export function EntryDialog({
     draftKey,
     details,
     solutions,
+    companies,
+    initialCompany,
     onSaveNote,
     onSaveTask,
     onSaveSolution,
@@ -313,6 +332,11 @@ export function EntryDialog({
     const [focusBody] = useState(target.type === 'note');
     const [date, setDate] = useState(initial.date);
     const [solution, setSolution] = useState<string | null>(initial.solution);
+    const [companyBase] = useState(initialCompany);
+    const [companyAvailable] = useState(companies !== null);
+    const [company, setCompany] = useState(companyBase);
+    const companyRef = useRef(company);
+    const [restoredCompany, setRestoredCompany] = useState(false);
     const [status, setStatus] = useState<IdeaStatus>(() => statusForSolution(initial.solution, initial.idea?.status));
     const [priority, setPriority] = useState<IdeaPriority>(initial.idea?.priority ?? defaultPriority);
     const [formError, setFormError] = useState<string | null>(null);
@@ -439,7 +463,10 @@ export function EntryDialog({
             removeDraft(storageKey);
             return null;
         }
-        return draft.title !== initial.title || draft.body !== initial.body || draft.tags !== initial.tags.join(', ')
+        return draft.title !== initial.title ||
+            draft.body !== initial.body ||
+            draft.tags !== initial.tags.join(', ') ||
+            (draft.companyId !== undefined && (!companyAvailable || draft.companyId !== companyBase))
             ? draft
             : null;
     });
@@ -467,9 +494,15 @@ export function EntryDialog({
             savedAt: new Date().toISOString(),
             kind: choiceRef.current,
             base: details?.updatedAt,
+            companyId: companyAvailable || restoredCompany ? companyRef.current : undefined,
         };
         const key = offerOpen.current ? pendingKey : storageKey;
-        if (draft.title === initial.title && draft.body === initial.body && draft.tags === initial.tags.join(', '))
+        if (
+            draft.title === initial.title &&
+            draft.body === initial.body &&
+            draft.tags === initial.tags.join(', ') &&
+            (draft.companyId === undefined || (companyAvailable && draft.companyId === companyBase))
+        )
             removeDraft(key);
         else writeDraft(key, draft);
     };
@@ -509,6 +542,11 @@ export function EntryDialog({
             if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) setFieldValue(field, value);
         }
         setBodyText(draft.body);
+        if (draft.companyId !== undefined) {
+            setRestoredCompany(true);
+            companyRef.current = draft.companyId;
+            setCompany(draft.companyId);
+        }
         setFormDirty(formEdited(form));
         bodyRef.current?.focus({ preventScroll: true });
     };
@@ -523,8 +561,9 @@ export function EntryDialog({
         solution !== initial.solution ||
         status !== statusForSolution(initial.solution, initial.idea?.status) ||
         priority !== (initial.idea?.priority ?? defaultPriority);
+    const companyDirty = company !== companyBase || (!companyAvailable && restoredCompany);
     const { setProtectedDraft } = dismissal;
-    useEffect(() => setProtectedDraft(dirty), [dirty, setProtectedDraft]);
+    useEffect(() => setProtectedDraft(dirty || companyDirty), [dirty, companyDirty, setProtectedDraft]);
     const limit = limits[type];
 
     useLayoutEffect(() => {
@@ -602,8 +641,16 @@ export function EntryDialog({
                 setFormError('Choose a date for this note.');
                 return;
             }
+            if (!global && !companyAvailable && restoredCompany) {
+                setFormError('Reconnect and reopen this editor to restore the company saved in this draft.');
+                return;
+            }
             finish(
-                onSaveNote({ kind: global ? 'global' : space, title, body, tags, entryDate: date ?? localDateKey() })
+                onSaveNote(
+                    { kind: global ? 'global' : space, title, body, tags, entryDate: date ?? localDateKey() },
+                    companyAvailable ? company : undefined,
+                    companyBase
+                )
             );
             return;
         }
@@ -613,15 +660,23 @@ export function EntryDialog({
             return;
         }
         if (type === 'task') {
+            if (!companyAvailable && restoredCompany) {
+                setFormError('Reconnect and reopen this editor to restore the company saved in this draft.');
+                return;
+            }
             const task = target.mode === 'edit' && target.type === 'task' ? target.task : null;
             finish(
-                onSaveTask({
-                    id: task?.id ?? (target.mode === 'new' ? target.id : ''),
-                    taskDate: date,
-                    category: task?.category ?? space,
-                    title,
-                    body: rawBody,
-                })
+                onSaveTask(
+                    {
+                        id: task?.id ?? (target.mode === 'new' ? target.id : ''),
+                        taskDate: date,
+                        category: task?.category ?? space,
+                        title,
+                        body: rawBody,
+                    },
+                    companyAvailable ? company : undefined,
+                    companyBase
+                )
             );
             return;
         }
@@ -914,6 +969,35 @@ export function EntryDialog({
                                             setStatus(statusForSolution(selected, status));
                                         }}
                                     />
+                                </div>
+                            )}
+                            {(type === 'task' || (type === 'note' && !global)) && (
+                                <div className="entry-prop">
+                                    <span className="k">Company</span>
+                                    {companyAvailable && companies ? (
+                                        <SelectField
+                                            ariaLabel="Company"
+                                            icon={Building2}
+                                            className="chip-select"
+                                            value={company ?? ''}
+                                            options={[
+                                                { value: '', label: 'No company' },
+                                                ...companies
+                                                    .filter((item) => !item.archived || item.id === companyBase)
+                                                    .map((item) => ({
+                                                        value: item.id,
+                                                        label: `${item.name}${item.archived ? ' (archived)' : ''}`,
+                                                    })),
+                                            ]}
+                                            onChange={(value) => {
+                                                companyRef.current = value || null;
+                                                setCompany(value || null);
+                                                scheduleDraft();
+                                            }}
+                                        />
+                                    ) : (
+                                        <span>{isNew ? 'Default applied when synced' : 'Unavailable offline'}</span>
+                                    )}
                                 </div>
                             )}
                             {(type === 'task' || (type === 'note' && !global)) && (

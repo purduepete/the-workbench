@@ -16,6 +16,8 @@ import {
 } from '../shared/contracts.js';
 import { JournalOverflowError, JournalSectionRequiredError } from '../shared/journal.js';
 import { taskMutationSchema, taskQuerySchema } from '../shared/tasks.js';
+import { companyActionSchema, companyAssignmentSchema } from '../shared/companies.js';
+import { CompanyConflict } from './companies.js';
 import type { SolutionSource } from './solutions.js';
 import type { IdeasStore } from './store.js';
 import type { OneDriveConfig } from '../shared/oneDrive.js';
@@ -92,6 +94,25 @@ export function createApp(options: {
             console.error('Readiness failed:', error instanceof Error ? error.message : 'Unknown storage failure');
             res.status(503).json({ ok: false, error: 'Database unavailable or schema not initialized.' });
         }
+    });
+    app.get('/api/companies', async (_req, res) => {
+        res.json(await options.store.companies.list());
+    });
+    app.post('/api/companies/mutations', async (req, res) => {
+        const parsed = companyActionSchema.safeParse(req.body);
+        if (!parsed.success) {
+            res.status(400).json({ error: 'The company change is invalid.' });
+            return;
+        }
+        res.json(await options.store.companies.apply(parsed.data));
+    });
+    app.post('/api/companies/assignments', async (req, res) => {
+        const parsed = companyAssignmentSchema.safeParse(req.body);
+        if (!parsed.success) {
+            res.status(400).json({ error: 'The company assignment is invalid.' });
+            return;
+        }
+        res.json(await options.store.companies.assign(parsed.data));
     });
     app.get('/api/onedrive', (_req, res) => {
         res.json({ configuration: options.oneDrive ?? null });
@@ -268,6 +289,10 @@ export function createApp(options: {
         app.get(['/notes', '/tasks', '/ideas'], (_req, res) => res.sendFile(path.join(staticDirectory, 'index.html')));
     }
     const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+        if (error instanceof CompanyConflict) {
+            res.status(409).json({ error: error.message, code: 'company-conflict' });
+            return;
+        }
         if (error instanceof JournalSectionRequiredError) {
             res.status(409).json({ error: error.message, code: 'journal-section-required' });
             return;

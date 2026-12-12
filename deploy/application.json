@@ -7,7 +7,7 @@
     "name": "the_workbench",
     "connectionEnvironment": "DATABASE_URL",
     "backendEnvironment": "STORAGE_BACKEND",
-    "schemaVersion": 11,
+    "schemaVersion": 12,
     "migrationsDirectory": "deploy\\postgresql",
     "backupFormat": "custom"
   },

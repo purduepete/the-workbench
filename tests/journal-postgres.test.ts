@@ -2,11 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresCompanyStore } from '../server/companies.js';
 import { PostgresIdeasStore } from '../server/store.js';
 import type { GlobalNoteSave, JournalSave } from '../shared/contracts.js';
 import type { TaskMutation } from '../shared/tasks.js';
 
 const url = process.env.TEST_DATABASE_URL;
+const expectedSystemIdentifier = process.env.TEST_POSTGRES_SYSTEM_IDENTIFIER;
 if (url) {
     const target = new URL(url);
     if (
@@ -21,6 +23,12 @@ if (url) {
         throw new Error(
             'PostgreSQL tests require the local disposable the_workbench_test database on port 55450 and workbench_test role, without connection overrides.'
         );
+    }
+    if (!expectedSystemIdentifier || !/^\d+$/.test(expectedSystemIdentifier)) {
+        throw new Error('PostgreSQL tests require the independently verified disposable cluster system identifier.');
+    }
+    if (Object.keys(process.env).some((name) => /^PG/i.test(name))) {
+        throw new Error('PostgreSQL tests do not allow inherited PG environment variables.');
     }
 }
 const enabled = Boolean(url);
@@ -57,10 +65,37 @@ const globalSave = (id: string, baseVersion: number, body: string, legacyPinned?
 describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', () => {
     let pool: pg.Pool;
     let store: PostgresIdeasStore;
+    let backfilled: { category: string; company: string }[];
+    let companyMigration: string;
+    let missingRoleState: { version: number; companies: string | null };
 
     beforeAll(async () => {
         pool = new pg.Pool({ connectionString: url, max: 6 });
-        await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+        const identity = await pool.query<{
+            database: string;
+            username: string;
+            system_identifier: string;
+            objects: string;
+            runtime_role_exists: boolean;
+        }>(`SELECT current_database() AS database, session_user AS username,
+                   (pg_control_system()).system_identifier::text AS system_identifier,
+                   ((SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace)
+                    + (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace)
+                    + (SELECT count(*) FROM pg_type WHERE typnamespace = 'public'::regnamespace))::text AS objects,
+                   EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sd_the_workbench_runtime') AS runtime_role_exists`);
+        const target = identity.rows[0];
+        if (
+            !target ||
+            target.database !== 'the_workbench_test' ||
+            target.username !== 'workbench_test' ||
+            target.system_identifier !== expectedSystemIdentifier ||
+            target.objects !== '0' ||
+            target.runtime_role_exists
+        ) {
+            throw new Error(
+                'PostgreSQL tests require the verified fresh disposable cluster with an empty public schema.'
+            );
+        }
         for (const file of [
             '001_initial.sql',
             '002_journal.sql',
@@ -121,11 +156,197 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
             await readFile(new URL('../deploy/postgresql/011_undated_tasks.sql', import.meta.url), 'utf8')
         );
         await pool.query(await readFile(new URL('../deploy/postgresql/012_note_order.sql', import.meta.url), 'utf8'));
+        const unclassifiedId = randomUUID();
+        await pool.query(
+            `INSERT INTO public.journal_entries
+                (id, entry_date, body, tags, category, deleted, created_at, updated_at, version)
+             VALUES ($1, '2025-01-01', 'Unclassified', '{}', 'unclassified', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1)`,
+            [unclassifiedId]
+        );
+        const migration = await readFile(new URL('../deploy/postgresql/013_companies.sql', import.meta.url), 'utf8');
+        const psqlCommand = '\\set ON_ERROR_STOP 1';
+        if (!migration.includes(psqlCommand)) throw new Error('Expected the migration psql error-stop command.');
+        companyMigration = migration.replace(psqlCommand, '');
+        const client = await pool.connect();
+        try {
+            try {
+                await expect(client.query(companyMigration)).rejects.toThrow('The Workbench runtime role is required');
+            } finally {
+                await client.query('ROLLBACK');
+            }
+            const result = await client.query<{ version: number; companies: string | null }>(
+                `SELECT version, to_regclass('public.companies')::text AS companies
+                 FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'`
+            );
+            missingRoleState = result.rows[0];
+        } finally {
+            client.release();
+        }
+        await pool.query('CREATE ROLE sd_the_workbench_runtime NOLOGIN');
+        await pool.query(companyMigration);
+        const assignments = await pool.query<{ category: string; company: string }>(
+            `SELECT task.category, company.name AS company
+             FROM public.tasks task JOIN public.companies company ON company.id = task.company_id WHERE task.id = $1
+             UNION ALL
+             SELECT entry.category, company.name AS company
+             FROM public.journal_entries entry JOIN public.companies company ON company.id = entry.company_id
+             WHERE entry.body = 'Retained work' OR entry.id = $2`,
+            [existingTaskId, unclassifiedId]
+        );
+        backfilled = assignments.rows;
+        await pool.query('DELETE FROM public.journal_entries WHERE id = $1', [unclassifiedId]);
         store = new PostgresIdeasStore(pool);
     });
 
     afterAll(async () => {
         await pool?.end();
+    });
+
+    it('backfills task, work note and unclassified note companies', () => {
+        expect(backfilled).toEqual(
+            expect.arrayContaining([
+                { category: 'home', company: 'Headlong Labs' },
+                { category: 'work', company: 'Microsoft' },
+                { category: 'unclassified', company: 'Headlong Labs' },
+            ])
+        );
+        expect(backfilled).toHaveLength(3);
+    });
+
+    it('grants the runtime role access to the new company tables', async () => {
+        const result = await pool.query<{ access: boolean; ledger_write: boolean }>(
+            `SELECT
+                (SELECT bool_and(has_table_privilege('sd_the_workbench_runtime', 'public.' || table_name, privilege))
+                 FROM (VALUES
+                     ('companies', 'SELECT,INSERT,UPDATE,DELETE'),
+                     ('company_defaults', 'SELECT,INSERT,UPDATE,DELETE'),
+                     ('company_mutations', 'SELECT,INSERT'),
+                     ('company_assignment_mutations', 'SELECT,INSERT')
+                 ) AS required(table_name, privileges)
+                 CROSS JOIN LATERAL unnest(string_to_array(privileges, ',')) AS privilege) AS access,
+                has_table_privilege('sd_the_workbench_runtime', 'public.solutiondeploy_schema', 'INSERT,UPDATE,DELETE,TRUNCATE') AS ledger_write`
+        );
+        expect(result.rows[0]).toEqual({ access: true, ledger_write: false });
+    });
+
+    it('rolls back the migration if the runtime role is missing', () => {
+        expect(missingRoleState).toEqual({ version: 11, companies: null });
+    });
+
+    it('locks the schema version before checking it', async () => {
+        const holder = await pool.connect();
+        const migrator = await pool.connect();
+        let holderOpen = false;
+        try {
+            const holderPid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+            const migratorPid = (await migrator.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+            await holder.query('BEGIN');
+            holderOpen = true;
+            await holder.query("UPDATE public.solutiondeploy_schema SET version = 11 WHERE app_id = 'the-workbench'");
+            const attempt = migrator.query(companyMigration).then(
+                () => null,
+                (error: unknown) => error
+            );
+            let blocked = false;
+            try {
+                for (let i = 0; i < 40 && !blocked; i++) {
+                    const result = await pool.query<{ blocked: boolean }>(
+                        'SELECT $1::integer = ANY(pg_blocking_pids($2::integer)) AS blocked',
+                        [holderPid, migratorPid]
+                    );
+                    blocked = result.rows[0].blocked;
+                    if (!blocked) await new Promise((resolve) => setTimeout(resolve, 25));
+                }
+            } finally {
+                await holder.query('ROLLBACK');
+                holderOpen = false;
+            }
+            const result = await attempt;
+            expect(blocked).toBe(true);
+            expect(result).toBeInstanceOf(Error);
+            if (!(result instanceof Error)) throw new Error('The migration unexpectedly succeeded.');
+            expect(result.message).toContain('The Workbench schema version 11 is required');
+        } finally {
+            if (holderOpen) await holder.query('ROLLBACK');
+            await migrator.query('ROLLBACK');
+            holder.release();
+            migrator.release();
+        }
+    });
+
+    it('preserves assignments and cleared defaults when older clients sync', async () => {
+        const companies = new PostgresCompanyStore(pool);
+        const defaults = (await companies.list()).defaults;
+        const home = defaults.home;
+        const work = defaults.work;
+        if (!home || !work) throw new Error('Expected the migrated company defaults.');
+        const taskId = randomUUID();
+        const noteId = randomUUID();
+        const task: Extract<TaskMutation, { kind: 'save' }> = {
+            kind: 'save',
+            mutationId: randomUUID(),
+            id: taskId,
+            taskDate: '2026-02-20',
+            category: 'home',
+            title: 'Offline task',
+            body: '',
+            updatedAt: '2026-02-20T12:00:00.000Z',
+        };
+        const note: JournalSave = {
+            ...save(0, 'Offline note'),
+            id: noteId,
+            entryDate: '2026-02-20',
+            category: 'work',
+        };
+        await store.applyTask(task);
+        await store.applyJournal(note);
+        await companies.assign({
+            mutationId: randomUUID(),
+            itemKind: 'task',
+            itemId: taskId,
+            expectedCompanyId: home,
+            companyId: work,
+        });
+        await companies.assign({
+            mutationId: randomUUID(),
+            itemKind: 'journal',
+            itemId: noteId,
+            expectedCompanyId: work,
+            companyId: null,
+        });
+        await store.applyTask({ ...task, mutationId: randomUUID(), title: 'Old client edit' });
+        await store.applyJournal({ ...note, mutationId: randomUUID(), baseVersion: 1, body: 'Old client edit' });
+        const assignments = (await companies.list()).assignments;
+        expect(assignments).toEqual(
+            expect.arrayContaining([
+                { itemKind: 'task', itemId: taskId, companyId: work },
+                { itemKind: 'journal', itemId: noteId, companyId: null },
+            ])
+        );
+        await companies.apply({
+            kind: 'default',
+            mutationId: randomUUID(),
+            category: 'home',
+            expectedCompanyId: home,
+            companyId: null,
+        });
+        try {
+            const pendingId = randomUUID();
+            await store.applyTask({ ...task, id: pendingId, mutationId: randomUUID() });
+            expect((await companies.list()).assignments).toContainEqual({
+                itemKind: 'task',
+                itemId: pendingId,
+                companyId: null,
+            });
+        } finally {
+            await companies.apply({
+                kind: 'default',
+                mutationId: randomUUID(),
+                category: 'home',
+                expectedCompanyId: null,
+                companyId: home,
+            });
+        }
     });
 
     it('sets existing ideas to High and keeps their other fields', async () => {
@@ -514,6 +735,16 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
             body: '- [ ] First\n- [x] Second',
             updatedAt: now,
         });
+        const companies = new PostgresCompanyStore(pool);
+        const defaults = (await companies.list()).defaults;
+        if (!defaults.home || !defaults.work) throw new Error('Expected the migrated company defaults.');
+        await companies.assign({
+            mutationId: randomUUID(),
+            itemKind: 'task',
+            itemId: sourceId,
+            expectedCompanyId: defaults.home,
+            companyId: defaults.work,
+        });
         const ordered = await store.listTasks();
         expect(ordered.findIndex((task) => task.id === existingTaskId)).toBeLessThan(
             ordered.findIndex((task) => task.id === sourceId)
@@ -542,16 +773,22 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         });
         expect((await store.applyTask(split)).outcome).toBe('created');
         expect((await store.listTasks()).filter((task) => task.id === split.id)).toHaveLength(1);
+        expect((await companies.list()).assignments).toEqual(
+            expect.arrayContaining([
+                { itemKind: 'task', itemId: sourceId, companyId: defaults.work },
+                { itemKind: 'task', itemId: split.id, companyId: defaults.work },
+            ])
+        );
         const conflicting = { ...split, mutationId: randomUUID(), id: randomUUID() };
         expect((await store.applyTask(conflicting)).outcome).toBe('kept');
         expect((await store.listTasks()).some((task) => task.id === conflicting.id)).toBe(false);
     });
 
-    it('migrates to schema 11 and passes the readiness probe', async () => {
+    it('migrates to schema 12 and passes the readiness probe', async () => {
         const version = await pool.query(
             "SELECT version FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'"
         );
-        expect(version.rows[0].version).toBe(11);
+        expect(version.rows[0].version).toBe(12);
         expect((await store.listTasks()).find((task) => task.id === existingTaskId)).toMatchObject({
             taskDate: '2026-01-02',
             title: 'Existing task',

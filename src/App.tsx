@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { worstStatus } from './SyncBadge';
 import { useCommentsSync } from './useCommentsSync';
+import { useCompanies } from './useCompanies';
 import { useFirstLoad } from './useFirstLoad';
 import { useGlobalNotesSync } from './useGlobalNotesSync';
 import { useIdeasSync } from './useIdeasSync';
@@ -16,6 +17,7 @@ export function App() {
     const globalNotes = useGlobalNotesSync();
     const comments = useCommentsSync();
     const tasks = useTasksSync();
+    const companies = useCompanies(tasks.ready && journal.ready, tasks.waiting + journal.waiting);
     const solutionsState = useSolutions();
     const [cachedAtEntry] = useState(sync.ready);
     // A ref, so Back right after Discard sees the cleared guard before App re-renders.
@@ -45,6 +47,7 @@ export function App() {
             globalNotes={globalNotes}
             comments={comments}
             tasks={tasks}
+            companies={companies}
             solutionsState={solutionsState}
             onDraftProtectionChange={setProtectedDraft}
         />

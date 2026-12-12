@@ -683,12 +683,13 @@ describe('PostgresIdeasStore', () => {
     const fakePool = (handler: (sql: string, values?: unknown[]) => { rows: unknown[] }) =>
         ({ query: async (sql: string, values?: unknown[]) => handler(sql, values) }) as unknown as Pool;
 
-    it('is ready only at schema version 11 with daily note order and existing tables', async () => {
+    it('is ready only at schema version 12 with company and existing tables', async () => {
         const at = (version: number) =>
             new PostgresIdeasStore(
                 fakePool((sql) => ({ rows: sql.includes('solutiondeploy_schema') ? [{ version }] : [] }))
             );
-        await expect(at(11).ready()).resolves.toBeUndefined();
+        await expect(at(12).ready()).resolves.toBeUndefined();
+        await expect(at(11).ready()).rejects.toThrow(/schema version/);
         await expect(at(10).ready()).rejects.toThrow(/schema version/);
         await expect(at(9).ready()).rejects.toThrow(/schema version/);
         await expect(at(8).ready()).rejects.toThrow(/schema version/);
@@ -702,14 +703,14 @@ describe('PostgresIdeasStore', () => {
         const missingJournal = new PostgresIdeasStore(
             fakePool((sql) => {
                 if (sql.includes('journal_entries')) throw new Error('relation does not exist');
-                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 11 }] : [] };
+                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 12 }] : [] };
             })
         );
         await expect(missingJournal.ready()).rejects.toThrow(/does not exist/);
         const missingGlobalNotes = new PostgresIdeasStore(
             fakePool((sql) => {
                 if (sql.includes('global_notes')) throw new Error('relation does not exist');
-                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 11 }] : [] };
+                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 12 }] : [] };
             })
         );
         await expect(missingGlobalNotes.ready()).rejects.toThrow(/does not exist/);
@@ -719,11 +720,15 @@ describe('PostgresIdeasStore', () => {
             'public.idea_github_issues',
             'public.journal_day_orders',
             'public.journal_order_mutations',
+            'public.companies',
+            'public.company_defaults',
+            'public.company_mutations',
+            'public.company_assignment_mutations',
         ]) {
             const missingTasks = new PostgresIdeasStore(
                 fakePool((sql) => {
                     if (sql.includes(table)) throw new Error('relation does not exist');
-                    return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 11 }] : [] };
+                    return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 12 }] : [] };
                 })
             );
             await expect(missingTasks.ready()).rejects.toThrow(/does not exist/);

@@ -1315,6 +1315,150 @@ form.idea-form > .field-group:first-child {
     margin-bottom: 8px;
 }
 
+.company-defaults {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.company-settings {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.company-create,
+.company-rename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.company-create label,
+.company-rename label {
+    min-width: 140px;
+    flex: 1 1 180px;
+}
+
+.company-create input,
+.company-rename input {
+    width: 100%;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 13px;
+}
+
+.company-create .wb-primary-button,
+.company-rename .secondary-button {
+    min-height: 40px;
+}
+
+.company-create .wb-primary-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    filter: none;
+}
+
+.wb-company-filter {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px 8px;
+}
+
+.select-trigger.wb-company-select {
+    height: 30px;
+    flex: 1 1 auto;
+}
+
+.wb-company-filter .wb-company-settings {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+}
+
+.company-setting-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: var(--hover);
+    font-size: 13px;
+}
+
+.company-setting-heading > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.company-status {
+    margin-left: 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.company-actions {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.company-actions summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    list-style: none;
+}
+
+.company-actions summary::-webkit-details-marker {
+    display: none;
+}
+
+.company-actions summary:focus-visible:not(.pointer-input *) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.company-actions-panel {
+    position: fixed;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    min-width: 150px;
+    overflow-y: auto;
+    visibility: hidden;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+}
+
+.company-rename {
+    margin-top: 8px;
+}
+
+@media (pointer: coarse) {
+    .company-create input,
+    .company-rename input {
+        min-height: 40px;
+        font-size: 16px;
+    }
+
+    .company-create .wb-primary-button,
+    .company-rename button,
+    .company-actions-panel button {
+        min-height: 40px;
+    }
+}
+
 .solution-setting {
     display: flex;
     min-height: 36px;
@@ -4662,7 +4806,8 @@ div.markdown-task-text {
     background: var(--panel);
     box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
 }
-.wb-reader-menu-panel button {
+.wb-reader-menu-panel button,
+.company-actions-panel button {
     display: flex;
     width: 100%;
     align-items: center;
@@ -4675,7 +4820,9 @@ div.markdown-task-text {
     text-align: left;
 }
 .wb-reader-menu-panel button:hover,
-.wb-reader-menu-panel button:focus-visible:not(.pointer-input *) {
+.wb-reader-menu-panel button:focus-visible:not(.pointer-input *),
+.company-actions-panel button:hover,
+.company-actions-panel button:focus-visible:not(.pointer-input *) {
     background: var(--hover);
 }
 .wb-reader-menu-panel a {
@@ -4691,7 +4838,8 @@ div.markdown-task-text {
 .wb-reader-menu-panel a:focus-visible:not(.pointer-input *) {
     background: var(--hover);
 }
-.wb-reader-menu-panel button:disabled {
+.wb-reader-menu-panel button:disabled,
+.company-actions-panel button:disabled {
     opacity: 0.55;
     cursor: not-allowed;
 }
@@ -5397,6 +5545,14 @@ div.markdown-task-text {
         min-width: 40px;
         min-height: 40px;
         justify-content: center;
+    }
+    .select-trigger.wb-company-select,
+    .wb-company-filter .wb-company-settings {
+        min-height: 40px;
+    }
+    .wb-company-filter .wb-company-settings {
+        width: 40px;
+        flex-basis: 40px;
     }
     .wb-group-header {
         top: 0;

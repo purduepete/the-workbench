@@ -1,4 +1,5 @@
 import {
+    chooseOption,
     chooseSpace,
     clearDateFilter,
     closeDialog,
@@ -91,6 +92,136 @@ test('a task title opens its editor while the row still opens the reader', async
     await closeDialog(dialog);
     await openTask(page, 'Editable task title');
     await expect(reader(page).getByRole('heading', { name: 'Editable task title', exact: true })).toBeVisible();
+});
+
+test('a failed company assignment remains visible in sync status and retries on refresh', async ({ page, request }) => {
+    await page.goto('/tasks');
+    await chooseSpace(page, 'Personal');
+    await expect(page.locator('.local-badge')).toHaveText('Synced');
+    await add(page, 'Company assignment retry');
+    await expect(page.locator('.local-badge')).toHaveText('Synced');
+    const tasks = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
+    const task = tasks.tasks.find((item) => item.title === 'Company assignment retry');
+    expect(task).toBeDefined();
+    const companies = (await (await request.get('/api/companies')).json()) as {
+        defaults: { home: string; work: string };
+        assignments: { itemKind: string; itemId: string; companyId: string | null }[];
+    };
+
+    await page.route('**/api/companies/assignments', (route) => route.abort('failed'));
+    const dialog = await editTask(page, 'Company assignment retry');
+    await chooseOption(dialog, 'Company', 'Microsoft');
+    await saveEntry(page);
+    await expect
+        .poll(() =>
+            page.evaluate(
+                () => JSON.parse(localStorage.getItem('the-workbench.company-sync-v1') ?? '{}').outbox?.length
+            )
+        )
+        .toBe(1);
+    await expect(page.locator('.local-badge')).toHaveText('Sync paused, 1 change waiting');
+    const before = (await (await request.get('/api/companies')).json()) as typeof companies;
+    expect(before.assignments.find((item) => item.itemKind === 'task' && item.itemId === task!.id)?.companyId).toBe(
+        companies.defaults.home
+    );
+
+    await page.unroute('**/api/companies/assignments');
+    await page.getByRole('button', { name: 'Refresh all', exact: true }).click();
+    await expect(page.locator('.local-badge')).toHaveText('Synced');
+    const after = (await (await request.get('/api/companies')).json()) as typeof companies;
+    expect(after.assignments.find((item) => item.itemKind === 'task' && item.itemId === task!.id)?.companyId).toBe(
+        companies.defaults.work
+    );
+});
+
+test('an offline task without cached companies gets the default in effect when it syncs', async ({
+    page,
+    context,
+    request,
+}) => {
+    test.setTimeout(60_000);
+    await page.goto('/tasks');
+    await chooseSpace(page, 'Personal');
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    const state = (await (await request.get('/api/companies')).json()) as {
+        defaults: { home: string; work: string };
+    };
+    expect(state.defaults.home).not.toBe(state.defaults.work);
+    await page.evaluate(() => localStorage.clear());
+    await context.setOffline(true);
+    let changed = false;
+    try {
+        await page.reload();
+        await chooseSpace(page, 'Personal');
+        await add(page, 'Offline default at sync');
+        const change = await request.post('/api/companies/mutations', {
+            headers: { Origin: workerOrigin() },
+            data: {
+                kind: 'default',
+                mutationId: crypto.randomUUID(),
+                category: 'home',
+                expectedCompanyId: state.defaults.home,
+                companyId: state.defaults.work,
+            },
+        });
+        expect(change.ok()).toBe(true);
+        changed = true;
+        await context.setOffline(false);
+        await expect
+            .poll(
+                async () => {
+                    const tasks = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
+                    const id = tasks.tasks.find((item) => item.title === 'Offline default at sync')?.id;
+                    const companies = (await (await request.get('/api/companies')).json()) as {
+                        assignments: { itemKind: string; itemId: string; companyId: string | null }[];
+                    };
+                    return companies.assignments.find((item) => item.itemKind === 'task' && item.itemId === id)
+                        ?.companyId;
+                },
+                { timeout: 45_000 }
+            )
+            .toBe(state.defaults.work);
+    } finally {
+        await context.setOffline(false);
+        if (changed) {
+            const restore = await request.post('/api/companies/mutations', {
+                headers: { Origin: workerOrigin() },
+                data: {
+                    kind: 'default',
+                    mutationId: crypto.randomUUID(),
+                    category: 'home',
+                    expectedCompanyId: state.defaults.work,
+                    companyId: state.defaults.home,
+                },
+            });
+            expect(restore.ok()).toBe(true);
+        }
+    }
+});
+
+test('a saved no-company choice is retained when the company cache is unavailable', async ({ page, context }) => {
+    await page.goto('/tasks');
+    await chooseSpace(page, 'Personal');
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.evaluate(() => {
+        localStorage.removeItem('the-workbench.company-sync-v1');
+        localStorage.setItem(
+            'the-workbench.entry-draft:new:home',
+            JSON.stringify({ title: '', body: '', tags: '', companyId: null, savedAt: new Date().toISOString() })
+        );
+    });
+    await context.setOffline(true);
+    await page.reload();
+    await chooseSpace(page, 'Personal');
+    const dialog = await openNewEntry(page, { view: 'Tasks' });
+    await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
+    await titleField(dialog).fill('Keep saved company choice');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(
+        dialog.getByText('Reconnect and reopen this editor to restore the company saved in this draft.')
+    ).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await context.setOffline(false);
 });
 
 test('moves selected steps from an edited undated task into a new dated task', async ({ page, request }) => {

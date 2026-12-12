@@ -83,6 +83,91 @@ afterAll(async () => {
 });
 
 describe('Tasks API', () => {
+    it('preserves assigned companies on moves and splits and rejects stale assignment changes', async () => {
+        const source = save(undefined, { body: '- [ ] Step' });
+        const state = await store.companies.list();
+        const home = state.defaults.home;
+        const work = state.defaults.work;
+        expect(home).toBeTruthy();
+        expect(work).toBeTruthy();
+        await send(source);
+        const assignment = {
+            mutationId: randomUUID(),
+            itemKind: 'task' as const,
+            itemId: source.id,
+            expectedCompanyId: home,
+            companyId: work,
+        };
+        expect(await store.companies.assign(assignment)).toEqual({ outcome: 'updated' });
+        expect(await store.companies.assign(assignment)).toEqual({ outcome: 'updated' });
+        await expect(store.companies.assign({ ...assignment, mutationId: randomUUID() })).rejects.toThrow(
+            /changed elsewhere/
+        );
+        await send(save(source.id, { category: 'work', body: source.body }));
+        const split: Extract<TaskMutation, { kind: 'split' }> = {
+            kind: 'split',
+            mutationId: randomUUID(),
+            id: randomUUID(),
+            taskDate: day,
+            category: 'work',
+            title: 'Split',
+            body: source.body,
+            sourceId: source.id,
+            sourceTaskDate: day,
+            sourceNewTaskDate: day,
+            sourceOriginalTitle: source.title,
+            sourceTitle: source.title,
+            sourceBody: source.body,
+            sourceEditedBody: source.body,
+            remainingBody: '',
+            updatedAt: timestamp,
+        };
+        expect((await send(split)).outcome).toBe('created');
+        expect((await store.companies.list()).assignments).toEqual(
+            expect.arrayContaining([
+                { itemKind: 'task', itemId: source.id, companyId: work },
+                { itemKind: 'task', itemId: split.id, companyId: work },
+            ])
+        );
+    });
+
+    it('protects defaults and assigned companies and rejects duplicate names through the API', async () => {
+        const state = await store.companies.list();
+        const home = state.defaults.home!;
+        await send(save());
+        const postCompany = (body: unknown) =>
+            fetch(`${origin}/api/companies/mutations`, {
+                method: 'POST',
+                headers: { Origin: origin, 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+        expect(
+            (
+                await postCompany({
+                    kind: 'create',
+                    mutationId: randomUUID(),
+                    id: randomUUID(),
+                    name: ' headlong labs ',
+                })
+            ).status
+        ).toBe(409);
+        expect(
+            (await postCompany({ kind: 'archive', mutationId: randomUUID(), id: home, archived: true })).status
+        ).toBe(409);
+        expect(
+            (
+                await postCompany({
+                    kind: 'default',
+                    mutationId: randomUUID(),
+                    category: 'home',
+                    expectedCompanyId: home,
+                    companyId: null,
+                })
+            ).status
+        ).toBe(200);
+        expect((await postCompany({ kind: 'delete', mutationId: randomUUID(), id: home })).status).toBe(409);
+    });
+
     it('validates strict mutations, real dates, UUIDs, text caps and explicit booleans', async () => {
         for (const invalid of [
             { ...save(), extra: true },

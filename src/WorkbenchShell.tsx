@@ -6,6 +6,7 @@ import {
     ArchiveRestore,
     Boxes,
     Briefcase,
+    Building2,
     CalendarOff,
     Check,
     ChevronDown,
@@ -29,6 +30,7 @@ import {
     Plus,
     RefreshCw,
     Search,
+    Settings,
     Trash2,
     X,
 } from 'lucide-react';
@@ -52,6 +54,7 @@ import { formatEntryDate, localDateKey, noteHeading } from './journal';
 import type { JournalEntry } from './journal';
 import { GithubIssueActions, IssueMetaLink } from './GithubIssue';
 import { EntryDialog } from './EntryDialog';
+import { CompaniesDialog } from './CompaniesDialog';
 import { RailCalendar } from './RailCalendar';
 import type { DateRange } from './RailCalendar';
 import type { EntryTarget, EntryType } from './EntryDialog';
@@ -74,6 +77,7 @@ import { ThemeMenu } from './ThemeMenu';
 import type { Idea } from './types';
 import type { Route } from './useRoute';
 import type { useCommentsSync } from './useCommentsSync';
+import type { useCompanies } from './useCompanies';
 import type { useGlobalNotesSync } from './useGlobalNotesSync';
 import type { useIdeasSync } from './useIdeasSync';
 import type { useJournalSync } from './useJournalSync';
@@ -603,6 +607,7 @@ interface WorkbenchShellProps {
     globalNotes: ReturnType<typeof useGlobalNotesSync>;
     comments: ReturnType<typeof useCommentsSync>;
     tasks: ReturnType<typeof useTasksSync>;
+    companies: ReturnType<typeof useCompanies>;
     solutionsState: ReturnType<typeof useSolutions>;
     onDraftProtectionChange: (value: boolean) => void;
 }
@@ -614,6 +619,7 @@ export function WorkbenchShell({
     globalNotes,
     comments,
     tasks,
+    companies,
     solutionsState,
     onDraftProtectionChange,
 }: WorkbenchShellProps) {
@@ -635,6 +641,10 @@ export function WorkbenchShell({
     );
     const [selectedTag, setSelectedTag] = useState<string | null>(null);
     const [selectedSolution, setSelectedSolution] = useState<string | null>(null);
+    const [companySelection, setCompanySelection] = useState<{ space: 'home' | 'work'; value: string } | null>(null);
+    const selectedCompany =
+        companySelection?.space === space ? companySelection.value : (companies.server?.defaults[space] ?? '');
+    const [managingCompanies, setManagingCompanies] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState<Selected | null>(null);
     const [confirmingReaderDeleteId, setConfirmingReaderDeleteId] = useState<string | null>(null);
@@ -867,6 +877,7 @@ export function WorkbenchShell({
     };
     const changeSpace = (value: 'home' | 'work') => {
         if (value === space) return;
+        setCompanySelection(null);
         setSpace(value);
         setSelected(null);
         setReaderClosed(false);
@@ -947,6 +958,10 @@ export function WorkbenchShell({
         const sorted = [...globals, ...ideas, ...notes, ...taskItems]
             .filter(
                 (item) =>
+                    (!selectedCompany ||
+                        (item.type !== 'daily' && item.type !== 'task') ||
+                        companies.companyFor(item.type === 'daily' ? 'journal' : 'task', item.value.id) ===
+                            selectedCompany) &&
                     (!selectedTag ||
                         item.tags.some((tag) => tag.toLocaleLowerCase() === selectedTag.toLocaleLowerCase())) &&
                     (!needle ||
@@ -1008,6 +1023,7 @@ export function WorkbenchShell({
     })();
     const matchingTasks = spaceTasks.filter(
         (task) =>
+            (!selectedCompany || companies.companyFor('task', task.id) === selectedCompany) &&
             (!hideCompleted || !task.completed) &&
             (view !== 'undated' || task.taskDate === null) &&
             !selectedTag &&
@@ -1091,7 +1107,9 @@ export function WorkbenchShell({
         journalOrders.error ??
         globalNotes.syncError ??
         comments.syncError ??
-        tasks.syncError;
+        tasks.syncError ??
+        companies.error ??
+        companies.conflicts[0]?.conflict;
     const refreshAll = async () => {
         if (refreshing) return;
         setRefreshing(true);
@@ -1103,6 +1121,7 @@ export function WorkbenchShell({
                 globalNotes.refresh(),
                 comments.refresh(),
                 tasks.refresh(),
+                companies.refresh(),
                 solutionsState.refresh(),
             ]);
         } finally {
@@ -1313,7 +1332,8 @@ export function WorkbenchShell({
             journalOrders.status,
             globalNotes.status,
             comments.status,
-            tasks.status
+            tasks.status,
+            companies.status
         );
         const queued = !navigator.onLine || status === 'offline' || status === 'paused';
         setSaveToast((current) => ({
@@ -1389,6 +1409,34 @@ export function WorkbenchShell({
                     />
                 </div>
                 <nav className="wb-rail-nav">
+                    <div className="wb-company-filter">
+                        <SelectField
+                            ariaLabel="Filter by company"
+                            icon={Building2}
+                            className="wb-company-select"
+                            value={selectedCompany}
+                            options={[
+                                { value: '', label: 'All companies' },
+                                ...(companies.server?.companies ?? []).map((company) => ({
+                                    value: company.id,
+                                    label: `${company.name}${company.archived ? ' (archived)' : ''}`,
+                                })),
+                            ]}
+                            onChange={(value) => {
+                                setCompanySelection({ space, value });
+                                setGroupOverrides({});
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className="wb-icon-button wb-company-settings"
+                            aria-label="Manage companies"
+                            title="Manage companies"
+                            onClick={() => setManagingCompanies(true)}
+                        >
+                            <Settings size={16} aria-hidden="true" />
+                        </button>
+                    </div>
                     <RailItem
                         label="Everything"
                         count={
@@ -1506,7 +1554,8 @@ export function WorkbenchShell({
                                 journalOrders.status,
                                 globalNotes.status,
                                 comments.status,
-                                tasks.status
+                                tasks.status,
+                                companies.status
                             )}
                             waiting={
                                 sync.waiting +
@@ -1514,7 +1563,8 @@ export function WorkbenchShell({
                                 journalOrders.waiting +
                                 globalNotes.waiting +
                                 comments.waiting +
-                                tasks.waiting
+                                tasks.waiting +
+                                companies.waiting
                             }
                             detail={syncError}
                             onRetry={refreshing ? undefined : () => void refreshAll()}
@@ -1680,6 +1730,42 @@ export function WorkbenchShell({
                         </button>
                     </div>
                 )}
+                {companies.error && (
+                    <div className="wb-notice" role="alert">
+                        {companies.error}
+                    </div>
+                )}
+                {companies.conflicts.map(({ mutation, conflict }) => (
+                    <div className="wb-notice" role="alert" key={mutation.mutationId}>
+                        <span>
+                            Company for {mutation.itemKind === 'task' ? 'a task' : 'a note'} needs review: {conflict}{' '}
+                            Desired:{' '}
+                            {mutation.companyId
+                                ? (companies.server?.companies.find((item) => item.id === mutation.companyId)?.name ??
+                                  'Unavailable company')
+                                : 'No company'}
+                            .
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const error = companies.retryConflict(mutation.mutationId);
+                                if (error) setTaskActionError(error);
+                            }}
+                        >
+                            Retry with current company
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const error = companies.discardConflict(mutation.mutationId);
+                                if (error) setTaskActionError(error);
+                            }}
+                        >
+                            Discard change
+                        </button>
+                    </div>
+                ))}
                 <div className="wb-list" ref={listRef} data-mixed={view === 'everything' || undefined}>
                     {view === 'tasks' || view === 'undated' ? (
                         <TaskList
@@ -1811,6 +1897,7 @@ export function WorkbenchShell({
                                                     sensors={noteSensors}
                                                     collisionDetection={closestCenter}
                                                     onDragEnd={({ active, over }) => {
+                                                        if (selectedCompany) return;
                                                         if (!over || active.id === over.id) return;
                                                         const moved = items.find(
                                                             (item) =>
@@ -1965,6 +2052,7 @@ export function WorkbenchShell({
                                                                         dayCount > 1 &&
                                                                         !query.trim() &&
                                                                         !selectedTag &&
+                                                                        !selectedCompany &&
                                                                         journalOrders.available &&
                                                                         journal.waiting === 0
                                                                     }
@@ -2401,11 +2489,56 @@ export function WorkbenchShell({
                             space={space}
                             knownTags={knownTags}
                             solutions={solutionsState.solutions}
+                            companies={companies.server?.companies ?? null}
+                            initialCompany={
+                                current.mode === 'new'
+                                    ? current.split
+                                        ? companies.companyFor('task', current.split.sourceId)
+                                        : companies.defaultFor(space)
+                                    : current.type === 'task'
+                                      ? companies.companyFor('task', current.task.id)
+                                      : current.type === 'note' && !current.global
+                                        ? companies.companyFor('journal', current.id)
+                                        : null
+                            }
                             draftKey={draftKey(current)}
                             details={entryDetails(current)}
-                            onSaveNote={(input) => announceSave(saveNote(input))}
-                            onSaveTask={(input: TaskInput) => {
-                                if (current.mode !== 'new' || !current.split) return announceSave(tasks.save(input));
+                            onSaveNote={(input, companyId, companyBase) => {
+                                if (input.kind === 'global') return announceSave(saveNote(input));
+                                if (companyId !== undefined && !companies.server)
+                                    return 'Company information is unavailable. Reconnect and reopen this editor.';
+                                const id =
+                                    current.mode === 'new' ? current.id : current.type === 'note' ? current.id : '';
+                                const isNew = current.mode === 'new' || (current.type === 'note' && current.global);
+                                const expected = companyBase;
+                                const pending =
+                                    companyId !== undefined && (isNew || companyId !== expected)
+                                        ? companies.assign('journal', id, companyId, expected)
+                                        : null;
+                                if (pending?.error) return pending.error;
+                                const error = saveNote(input);
+                                if (error && pending?.mutationId)
+                                    return companies.discardConflict(pending.mutationId) ?? error;
+                                return announceSave(error);
+                            }}
+                            onSaveTask={(input: TaskInput, companyId, companyBase) => {
+                                if (companyId !== undefined && !companies.server)
+                                    return 'Company information is unavailable. Reconnect and reopen this editor.';
+                                const isNew = current.mode === 'new';
+                                if (current.mode === 'new' && current.split && !input.taskDate)
+                                    return 'Choose a date for the new task.';
+                                const expected = companyBase;
+                                const pending =
+                                    companyId !== undefined && (isNew || companyId !== expected)
+                                        ? companies.assign('task', input.id, companyId, expected)
+                                        : null;
+                                if (pending?.error) return pending.error;
+                                if (current.mode !== 'new' || !current.split) {
+                                    const error = tasks.save(input);
+                                    if (error && pending?.mutationId)
+                                        return companies.discardConflict(pending.mutationId) ?? error;
+                                    return announceSave(error);
+                                }
                                 if (!input.taskDate) return 'Choose a date for the new task.';
                                 const source = tasks.tasks.find((task) => task.id === current.split?.sourceId);
                                 if (
@@ -2414,13 +2547,18 @@ export function WorkbenchShell({
                                     source.title !== current.split.sourceOriginalTitle ||
                                     source.taskDate !== current.split.sourceTaskDate
                                 )
-                                    return 'The original task changed. Select the steps again.';
+                                    return (
+                                        (pending?.mutationId && companies.discardConflict(pending.mutationId)) ||
+                                        'The original task changed. Select the steps again.'
+                                    );
                                 const error = tasks.split({
                                     ...input,
                                     taskDate: input.taskDate,
                                     ...current.split,
                                     category: source.category,
                                 });
+                                if (error && pending?.mutationId)
+                                    return companies.discardConflict(pending.mutationId) ?? error;
                                 if (!error) setEditing(null);
                                 return announceSave(error);
                             }}
@@ -2449,6 +2587,17 @@ export function WorkbenchShell({
                     solutions={solutionsState.solutions}
                     onToggle={solutionsState.setDisabled}
                     onClose={() => setManagingSolutions(false)}
+                />
+            )}
+            {managingCompanies && (
+                <CompaniesDialog
+                    state={companies.server}
+                    manage={async (action) => {
+                        const error = await companies.manage(action);
+                        if (!error && action.kind === 'default' && action.category === space) setCompanySelection(null);
+                        return error;
+                    }}
+                    onClose={() => setManagingCompanies(false)}
                 />
             )}
             {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
