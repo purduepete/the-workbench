@@ -28,14 +28,23 @@ export function App() {
     const canNavigate = useCallback(() => !protectedDraft.current, []);
     const [route, navigate] = useRoute(canNavigate);
     const ideasReady = sync.ready && (cachedAtEntry || solutionsState.ready);
-    const pageStatus =
-        route === '/tasks'
-            ? tasks.status
-            : route === '/notes'
-              ? worstStatus(journal.status, globalNotes.status, comments.status)
-              : sync.status;
+    const pageStatus = route.startsWith('/archive/')
+        ? route.endsWith('/solutions')
+            ? sync.status
+            : 'synced'
+        : route === '/tasks'
+          ? tasks.status
+          : route === '/notes'
+            ? worstStatus(journal.status, globalNotes.status, comments.status)
+            : sync.status;
     useFirstLoad(
-        route === '/tasks' ? tasks.ready : route === '/notes' ? journal.ready && globalNotes.ready : ideasReady,
+        route.startsWith('/archive/')
+            ? true
+            : route === '/tasks'
+              ? tasks.ready
+              : route === '/notes'
+                ? journal.ready && globalNotes.ready
+                : ideasReady,
         pageStatus === 'offline' || pageStatus === 'paused'
     );
     return (

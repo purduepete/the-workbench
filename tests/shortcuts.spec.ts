@@ -7,6 +7,37 @@ test('the home page is Notes', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
 });
 
+test('desktop navigation collapses to accessible icons and restores its width', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/notes');
+    const navigation = rail(page);
+    const width = await navigation.evaluate((element) => element.getBoundingClientRect().width);
+    await navigation.getByRole('button', { name: 'Collapse navigation' }).click();
+    await expect(navigation.getByRole('button', { name: /^Tasks(\s|$)/ })).toBeVisible();
+    await expect(navigation.getByRole('button', { name: /^Space:/ })).toBeHidden();
+    const expand = navigation.getByRole('button', { name: 'Expand navigation' });
+    await expand.hover();
+    const tooltip = page.locator('.wb-collapsed-rail-tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText('Expand navigation');
+    const bounds = await tooltip.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+    });
+    const railRight = await navigation.evaluate((element) => element.getBoundingClientRect().right);
+    expect(bounds.top).toBeGreaterThanOrEqual(0);
+    expect(bounds.bottom).toBeLessThanOrEqual(900);
+    expect(bounds.left).toBeGreaterThan(railRight);
+    expect(bounds.right).toBeLessThanOrEqual(1280);
+    await page.mouse.move(800, 700);
+    await expand.focus();
+    await expect(tooltip).toBeVisible();
+    await navigation.getByRole('button', { name: 'Expand navigation' }).click();
+    await expect(tooltip).toBeHidden();
+    await expect(navigation.getByRole('button', { name: /^Space:/ })).toBeVisible();
+    await expect(navigation).toHaveJSProperty('offsetWidth', width);
+});
+
 test('E, S, N and T select views, but not while typing or in a dialog', async ({ page }) => {
     await page.goto('/notes');
     await chooseSpace(page, 'Personal');

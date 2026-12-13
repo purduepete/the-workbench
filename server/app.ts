@@ -286,7 +286,10 @@ export function createApp(options: {
     if (options.staticDirectory) {
         const staticDirectory = options.staticDirectory;
         app.use(express.static(staticDirectory, { dotfiles: 'deny' }));
-        app.get(['/notes', '/tasks', '/ideas'], (_req, res) => res.sendFile(path.join(staticDirectory, 'index.html')));
+        app.get(
+            ['/notes', '/tasks', '/ideas', '/archive', '/archive/notes', '/archive/tasks', '/archive/solutions'],
+            (_req, res) => res.sendFile(path.join(staticDirectory, 'index.html'))
+        );
     }
     const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
         if (error instanceof CompanyConflict) {

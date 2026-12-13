@@ -46,7 +46,7 @@ offline and changes upload when the connection returns.
 ## Offline use
 
 Open the app once while connected and let it finish loading. The service worker saves the complete app shell,
-both themed icons and, when available, the font. After that, you can reopen `/notes`, `/tasks` or `/ideas` without
+both themed icons and, when available, the font. After that, you can reopen `/notes`, `/tasks`, `/ideas`, `/archive/notes`, `/archive/tasks` or `/archive/solutions` without
 Internet, search cached records, create and edit ideas and notes, and edit, complete and reorder tasks.
 Saved changes stay in this browser's outboxes across reloads and upload automatically when the connection returns.
 Retry receipts prevent a repeated upload from applying twice; the conflict rules below still apply.
@@ -206,7 +206,7 @@ When a sign-in expires, sign in again before browsing. Real-account acceptance r
 selecting and reopening a private image after configuring the registration, including
 on the intended iPhone/iPad and both production access paths.
 
-The header's `Notes | Tasks | Ideas` control switches between pages. Notes is the home page: `/` opens `/notes`, and Ideas lives at `/ideas`. `/notes` is a personal journal. Every note is Personal,
+The header's `Notes | Tasks | Ideas` control switches between pages. Notes is the home page: `/` opens `/notes`, Ideas lives at `/ideas`, and Archive is at `/archive`. The desktop navigation rail can collapse to icons. Archive is a collapsible rail group with Notes, Tasks and Solutions beneath it. The group starts collapsed and its state is saved on the device. Notes and Tasks are placeholders, and archived Solutions appear in Personal. In Tasks, the No date section also starts collapsed and remembers its state. `/notes` is a personal journal. Every note is Personal,
 Professional or Global: Personal and Professional notes belong to a local day, and Global notes have no date. Journal and global note bodies support Markdown, including headings, lists, tables and links. The info button
 beside the entry label shows syntax examples. Use the Edit / Preview control while writing. **Add section** inserts a
 collapsible `##` heading; new sections start expanded. Raw HTML is shown as text, and links are limited to `http`,

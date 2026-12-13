@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type {
+    CSSProperties,
+    FocusEvent as ReactFocusEvent,
+    MouseEvent as ReactMouseEvent,
+    PointerEvent as ReactPointerEvent,
+    ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 import {
     AlignLeft,
     Archive,
@@ -25,6 +32,8 @@ import {
     Minimize2,
     Minus,
     Pencil,
+    PanelLeftClose,
+    PanelLeftOpen,
     Pin,
     PinOff,
     Plus,
@@ -93,6 +102,8 @@ const STORAGE = {
     // Versioned so earlier "show completed" choices reset to the hidden default.
     completed: 'the-workbench.shell-hide-completed-v2',
     space: 'the-workbench.shell-space',
+    sections: 'the-workbench.shell-collapsed-sections',
+    archiveExpanded: 'the-workbench.shell-archive-expanded',
 };
 const DEFAULT_COLUMNS = { date: 88, title: 360, tags: 190 };
 const READER_FONT_DEFAULT = 100;
@@ -102,6 +113,22 @@ const READER_FONT_STEP = 10;
 // Every device saves its column widths, so a saved title of the old default (250px) is treated as unset.
 const OLD_DEFAULT_TITLE = 250;
 type View = 'everything' | 'daily' | 'ideas' | 'archive' | 'tasks' | 'undated' | 'global' | 'pinned';
+type SectionPreferences = { undated: boolean };
+const DEFAULT_SECTIONS: SectionPreferences = { undated: false };
+
+function readSections(): { values: SectionPreferences; error: string | null } {
+    try {
+        const saved: unknown = JSON.parse(localStorage.getItem(STORAGE.sections) ?? '{}');
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid preferences');
+        const values = { ...DEFAULT_SECTIONS };
+        const value: unknown = Reflect.get(saved, 'undated');
+        if (value !== undefined && typeof value !== 'boolean') throw new Error('Invalid preferences');
+        if (typeof value === 'boolean') values.undated = value;
+        return { values, error: null };
+    } catch {
+        return { values: { ...DEFAULT_SECTIONS }, error: 'Could not read saved section preferences on this device.' };
+    }
+}
 type EntrySelected =
     { type: 'daily'; value: JournalEntry } | { type: 'global'; value: GlobalNote } | { type: 'idea'; value: Idea };
 type Selected = EntrySelected | { type: 'task'; value: ServerTask };
@@ -637,7 +664,13 @@ export function WorkbenchShell({
         }
     });
     const [view, setView] = useState<View>(() =>
-        route === '/ideas' && space === 'home' ? 'ideas' : route === '/tasks' ? 'tasks' : 'everything'
+        route.startsWith('/archive/')
+            ? 'archive'
+            : route === '/ideas' && space === 'home'
+              ? 'ideas'
+              : route === '/tasks'
+                ? 'tasks'
+                : 'everything'
     );
     const [selectedTag, setSelectedTag] = useState<string | null>(null);
     const [selectedSolution, setSelectedSolution] = useState<string | null>(null);
@@ -653,6 +686,33 @@ export function WorkbenchShell({
     const [readerMenuOpen, setReaderMenuOpen] = useState(false);
     const [hideDoneIdeas, setHideDoneIdeas] = useState(false);
     const [railOpen, setRailOpen] = useState(false);
+    const [railCollapsed, setRailCollapsed] = useState(false);
+    const railTooltip = useCollapsedRailTooltip(railCollapsed);
+    const [archiveState, setArchiveState] = useState(() => {
+        try {
+            return { expanded: localStorage.getItem(STORAGE.archiveExpanded) === 'true', error: null as string | null };
+        } catch {
+            return { expanded: false, error: 'Could not read the saved Archive state on this device.' };
+        }
+    });
+    const [sectionPreferences, setSectionPreferences] = useState(readSections);
+    const setArchiveExpanded = (expanded: boolean) => {
+        try {
+            localStorage.setItem(STORAGE.archiveExpanded, String(expanded));
+            setArchiveState({ expanded, error: null });
+        } catch {
+            setArchiveState({ expanded, error: 'Could not save the Archive state on this device.' });
+        }
+    };
+    const updateUndatedPreference = (expanded: boolean) => {
+        const values = { ...sectionPreferences.values, undated: expanded };
+        try {
+            localStorage.setItem(STORAGE.sections, JSON.stringify(values));
+            setSectionPreferences({ values, error: null });
+        } catch {
+            setSectionPreferences({ values, error: 'Could not save section preferences on this device.' });
+        }
+    };
     const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
     const [today, setToday] = useState(() => localDateKey());
     const [dateRange, setDateRange] = useState<DateRange | null>(() => {
@@ -745,22 +805,21 @@ export function WorkbenchShell({
     const [shownRoute, setShownRoute] = useState(route);
     if (shownRoute !== route) {
         setShownRoute(route);
-        const routeView: View =
-            route === '/tasks'
-                ? view === 'undated'
-                    ? 'undated'
-                    : 'tasks'
-                : route === '/ideas'
-                  ? view === 'ideas' || view === 'archive'
-                      ? view
-                      : 'ideas'
-                  : ['everything', 'daily', 'global', 'pinned'].includes(view)
-                    ? view
-                    : 'everything';
+        const routeView: View = route.startsWith('/archive/')
+            ? 'archive'
+            : route === '/tasks'
+              ? view === 'undated'
+                  ? 'undated'
+                  : 'tasks'
+              : route === '/ideas'
+                ? 'ideas'
+                : ['everything', 'daily', 'global', 'pinned'].includes(view)
+                  ? view
+                  : 'everything';
         setView(routeView);
         setSelectedTag(null);
         setRailOpen(false);
-        if (route === '/tasks' || view === 'tasks' || view === 'undated') {
+        if (route === '/tasks' || route.startsWith('/archive/') || view === 'tasks' || view === 'undated') {
             setSelected(null);
             setReaderClosed(false);
             setMaximized(false);
@@ -787,7 +846,7 @@ export function WorkbenchShell({
 
     // Until the first sync lands, an empty list means "not fetched yet", so no empty state is shown.
     const listReady =
-        view === 'ideas' || view === 'archive'
+        view === 'ideas' || (view === 'archive' && route.endsWith('/solutions') && space === 'home')
             ? sync.ready
             : journal.ready && globalNotes.ready && (view !== 'everything' || tasks.ready);
     const activeIdeas = sync.ideas.filter((idea) => !idea.archived);
@@ -848,7 +907,7 @@ export function WorkbenchShell({
                       everything: 'Everything',
                       daily: 'Daily Notes',
                       ideas: 'Solutions',
-                      archive: 'Archived',
+                      archive: `Archived ${route.endsWith('/notes') ? 'Notes' : route.endsWith('/tasks') ? 'Tasks' : 'Solutions'}`,
                       tasks: 'Tasks',
                       undated: 'No date',
                       global: 'Global',
@@ -856,6 +915,7 @@ export function WorkbenchShell({
                   } as const
               )[view];
     const chooseView = (next: View, solutionId: string | null = null) => {
+        if (editorProtection.current || splitProtection.current) return;
         setView(next);
         if (next !== view || solutionId !== selectedSolution) {
             setSelected(null);
@@ -870,12 +930,36 @@ export function WorkbenchShell({
         navigate(
             next === 'tasks' || next === 'undated'
                 ? '/tasks'
-                : next === 'ideas' || next === 'archive'
-                  ? '/ideas'
-                  : '/notes'
+                : next === 'archive'
+                  ? '/archive/solutions'
+                  : next === 'ideas'
+                    ? '/ideas'
+                    : '/notes'
         );
     };
+    const chooseArchiveCategory = (category: 'notes' | 'tasks' | 'solutions') => {
+        if (editorProtection.current || splitProtection.current) return;
+        if (category === 'solutions') setArchiveExpanded(true);
+        setView('archive');
+        setSelected(null);
+        setReaderClosed(false);
+        setMaximized(false);
+        setSelectedTag(null);
+        setQuery('');
+        setGroupOverrides({});
+        setRailOpen(false);
+        navigate(`/archive/${category}`);
+    };
+    const toggleArchiveNavigation = () => {
+        if (view !== 'archive') {
+            setArchiveExpanded(true);
+            chooseArchiveCategory('solutions');
+            return;
+        }
+        setArchiveExpanded(!archiveState.expanded);
+    };
     const changeSpace = (value: 'home' | 'work') => {
+        if (editorProtection.current || splitProtection.current) return;
         if (value === space) return;
         setCompanySelection(null);
         setSpace(value);
@@ -885,7 +969,7 @@ export function WorkbenchShell({
         setConfirmingReaderDeleteId(null);
         setSelectedTag(null);
         setGroupOverrides({});
-        if (value === 'work' && (view === 'ideas' || view === 'archive' || view === 'pinned')) chooseView('everything');
+        if (value === 'work' && (view === 'ideas' || view === 'pinned')) chooseView('everything');
     };
     const matchingItems: ListItem[] = (() => {
         const notes = (view === 'everything' || view === 'daily' ? activeEntries : []).map((entry): ListItem => ({
@@ -910,7 +994,11 @@ export function WorkbenchShell({
                   }))
                 : [];
         const ideas =
-            space === 'home' && (view === 'everything' || view === 'ideas' || view === 'archive' || view === 'pinned')
+            space === 'home' &&
+            (view === 'everything' ||
+                view === 'ideas' ||
+                (view === 'archive' && route.endsWith('/solutions')) ||
+                view === 'pinned')
                 ? (view === 'archive' ? archivedIdeas : activeIdeas)
                       .filter(
                           (idea) =>
@@ -993,6 +1081,22 @@ export function WorkbenchShell({
     const matchesDate = (date: string | null) =>
         !date || !dateRange || (date >= dateRange.start && date <= dateRange.end);
     const datedItems = matchingItems.filter((item) => matchesDate(item.date));
+    const searchExpands = Boolean(query.trim() || selectedTag);
+    const sectionExpanded =
+        groupOverrides['section:undated'] ?? (sectionPreferences.values.undated || (searchExpands && view === 'tasks'));
+    const archiveItemVisible = useCallback(
+        (item: ListItem) => view !== 'archive' || (groupOverrides[item.group] ?? Boolean(searchExpands || dateRange)),
+        [view, groupOverrides, searchExpands, dateRange]
+    );
+    const taskUndatedExpanded = view === 'undated' || sectionExpanded;
+    const toggleUndatedSection = (expanded: boolean) => {
+        updateUndatedPreference(expanded);
+        setGroupOverrides((current) => ({ ...current, 'section:undated': expanded }));
+        if (!expanded && view === 'tasks' && selected?.type === 'task' && !selected.value.taskDate) {
+            setSelected(null);
+            setReaderClosed(true);
+        }
+    };
     useEffect(() => {
         if (
             view === 'tasks' ||
@@ -1003,10 +1107,12 @@ export function WorkbenchShell({
             readerCoversList()
         )
             return;
-        const first = datedItems.find((item) => item.type === 'daily') ?? datedItems[0];
+        const shown = datedItems.filter(archiveItemVisible);
+        const first = shown.find((item) => item.type === 'daily') ?? shown[0];
+        if (!first) return;
         const timer = window.setTimeout(() => setSelected(first), 0);
         return () => window.clearTimeout(timer);
-    }, [view, selected, readerClosed, datedItems]);
+    }, [view, selected, readerClosed, datedItems, archiveItemVisible]);
     const groups = (() => {
         const map = new Map<string, ListItem[]>();
         for (const item of datedItems) map.set(item.group, [...(map.get(item.group) ?? []), item]);
@@ -1064,13 +1170,31 @@ export function WorkbenchShell({
             return;
         const included =
             view === 'tasks' || view === 'undated'
-                ? selected.type === 'task' && visibleTasks.some((task) => task.id === selected.value.id)
-                : datedItems.some((item) => item.type === selected.type && item.value.id === selected.value.id);
+                ? selected.type === 'task' &&
+                  visibleTasks.some(
+                      (task) => task.id === selected.value.id && (task.taskDate !== null || taskUndatedExpanded)
+                  )
+                : datedItems.some(
+                      (item) =>
+                          item.type === selected.type && item.value.id === selected.value.id && archiveItemVisible(item)
+                  );
         if (!included) {
             const timer = window.setTimeout(() => setSelected(null), 0);
             return () => window.clearTimeout(timer);
         }
-    }, [selected, listReady, tasks.ready, view, visibleTasks, datedItems, hideCompleted, spaceTasks, dateRange]);
+    }, [
+        selected,
+        listReady,
+        tasks.ready,
+        view,
+        visibleTasks,
+        datedItems,
+        hideCompleted,
+        spaceTasks,
+        dateRange,
+        taskUndatedExpanded,
+        archiveItemVisible,
+    ]);
     useEffect(() => {
         if (
             (view !== 'tasks' && view !== 'undated') ||
@@ -1080,9 +1204,11 @@ export function WorkbenchShell({
             readerCoversList()
         )
             return;
-        const timer = window.setTimeout(() => setSelected({ type: 'task', value: visibleTasks[0] }), 0);
+        const first = visibleTasks.find((task) => task.taskDate !== null || taskUndatedExpanded);
+        if (!first) return;
+        const timer = window.setTimeout(() => setSelected({ type: 'task', value: first }), 0);
         return () => window.clearTimeout(timer);
-    }, [view, selected, readerClosed, visibleTasks]);
+    }, [view, selected, readerClosed, visibleTasks, taskUndatedExpanded]);
     const notice =
         taskActionError ??
         journalOrders.error ??
@@ -1091,6 +1217,8 @@ export function WorkbenchShell({
         globalNotes.notice ??
         comments.notice ??
         tasks.notice ??
+        archiveState.error ??
+        sectionPreferences.error ??
         storageWarning;
     const clearNotice = () => {
         setTaskActionError(null);
@@ -1100,6 +1228,8 @@ export function WorkbenchShell({
         globalNotes.clearNotice();
         comments.clearNotice();
         tasks.clearNotice();
+        setArchiveState((current) => ({ ...current, error: null }));
+        setSectionPreferences((current) => ({ ...current, error: null }));
     };
     const syncError =
         sync.syncError ??
@@ -1152,9 +1282,11 @@ export function WorkbenchShell({
     const openNew = () =>
         setEditing(
             newEntry(
-                view === 'tasks' || view === 'undated'
+                view === 'tasks' || view === 'undated' || (view === 'archive' && route.endsWith('/tasks'))
                     ? 'task'
-                    : view === 'ideas' || view === 'archive' || view === 'pinned'
+                    : view === 'ideas' ||
+                        (view === 'archive' && route.endsWith('/solutions') && space === 'home') ||
+                        view === 'pinned'
                       ? 'solution'
                       : 'note',
                 { chooseType: view === 'everything', ...(view === 'undated' ? { date: null } : {}) }
@@ -1377,7 +1509,7 @@ export function WorkbenchShell({
         '--wb-rail-width': `${railWidth}px`,
     } as CSSProperties;
     return (
-        <div className="wb-shell" style={styles}>
+        <div className="wb-shell" style={styles} data-rail-collapsed={railCollapsed || undefined}>
             {railOpen && (
                 <button
                     className="wb-rail-backdrop"
@@ -1386,7 +1518,17 @@ export function WorkbenchShell({
                     onClick={() => setRailOpen(false)}
                 />
             )}
-            <aside className="wb-rail" data-open={railOpen || undefined} aria-label="Workbench navigation">
+            <aside
+                className="wb-rail"
+                data-open={railOpen || undefined}
+                data-collapsed={railCollapsed || undefined}
+                aria-label="Workbench navigation"
+                onMouseOver={railTooltip.onMouseOver}
+                onMouseOut={railTooltip.onMouseOut}
+                onFocus={railTooltip.onFocus}
+                onBlur={railTooltip.onBlur}
+                onClick={railTooltip.dismiss}
+            >
                 <div className="wb-brand-row">
                     <div className="wb-brand">
                         <img src={THEME_ICONS[resolvedTheme]} alt="" />
@@ -1407,9 +1549,21 @@ export function WorkbenchShell({
                             changeSpace(value);
                         }}
                     />
+                    <button
+                        type="button"
+                        className="wb-icon-button wb-rail-toggle"
+                        aria-label={railCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+                        aria-expanded={!railCollapsed}
+                        title={railCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+                        data-tooltip={railCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+                        data-tooltip-pos="top-left"
+                        onClick={() => setRailCollapsed((current) => !current)}
+                    >
+                        {railCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+                    </button>
                 </div>
                 <nav className="wb-rail-nav">
-                    <div className="wb-company-filter">
+                    <div className="wb-company-filter wb-rail-wide-only">
                         <SelectField
                             ariaLabel="Filter by company"
                             icon={Building2}
@@ -1490,62 +1644,103 @@ export function WorkbenchShell({
                             onClick={() => chooseView('pinned')}
                         />
                     )}
-                    {space === 'home' && (
-                        <RailItem
-                            label="Archived"
-                            count={archivedIdeas.length}
-                            active={view === 'archive'}
-                            icon={<Archive size={14} />}
-                            onClick={() => chooseView('archive')}
-                        />
-                    )}
-                    {space === 'home' && <div role="separator" className="wb-rail-divider" />}
-                    {space === 'home' && <div className="wb-rail-section">Solutions</div>}
-                    {space === 'home' &&
-                        solutionGroups.map((sol) => (
+                    <button
+                        type="button"
+                        className="wb-rail-item wb-archive-parent"
+                        aria-label="Archived"
+                        data-active={view === 'archive' || undefined}
+                        aria-expanded={archiveState.expanded}
+                        onClick={toggleArchiveNavigation}
+                        data-tooltip="Archived"
+                        data-tooltip-pos="top-left"
+                    >
+                        <span>
+                            <Archive size={14} aria-hidden="true" />
+                            <span>Archived</span>
+                            <span className="wb-archive-chevron">
+                                {archiveState.expanded ? (
+                                    <ChevronDown size={13} aria-hidden="true" />
+                                ) : (
+                                    <ChevronRight size={13} aria-hidden="true" />
+                                )}
+                            </span>
+                        </span>
+                        <span className="wb-rail-count">{space === 'home' ? archivedIdeas.length : 0}</span>
+                    </button>
+                    {archiveState.expanded && (
+                        <div className="wb-archive-children" aria-label="Archive categories">
                             <RailItem
-                                key={sol.id}
-                                label={sol.name}
-                                count={sol.count}
-                                active={view === 'ideas' && selectedSolution === sol.id}
-                                dot="wb-dot-idea"
+                                label="Notes"
+                                active={route === '/archive/notes'}
                                 indent
-                                onClick={() => chooseView('ideas', sol.id)}
+                                icon={<FileText size={14} />}
+                                onClick={() => chooseArchiveCategory('notes')}
                             />
-                        ))}
-                    <div role="separator" className="wb-rail-divider" />
-                    <div className="wb-rail-section">Tags</div>
-                    <div className="wb-tag-cloud">
-                        {tags.map((tag) => (
-                            <button
-                                key={tag}
-                                type="button"
-                                className="wb-mini-tag"
-                                aria-pressed={selectedTag === tag}
-                                onClick={() => {
-                                    setSelectedTag((current) => (current === tag ? null : tag));
-                                    setGroupOverrides({});
-                                    if (route !== '/notes') navigate('/notes');
-                                    setRailOpen(false);
-                                }}
-                            >
-                                {tag}
-                            </button>
-                        ))}
+                            <RailItem
+                                label="Tasks"
+                                active={route === '/archive/tasks'}
+                                indent
+                                icon={<ListTodo size={14} />}
+                                onClick={() => chooseArchiveCategory('tasks')}
+                            />
+                            <RailItem
+                                label="Solutions"
+                                active={route === '/archive/solutions'}
+                                indent
+                                icon={<Boxes size={14} />}
+                                onClick={() => chooseArchiveCategory('solutions')}
+                            />
+                        </div>
+                    )}
+                    <div className="wb-rail-wide-only">
+                        {space === 'home' && <div role="separator" className="wb-rail-divider" />}
+                        {space === 'home' && <div className="wb-rail-section">Solutions</div>}
+                        {space === 'home' &&
+                            solutionGroups.map((sol) => (
+                                <RailItem
+                                    key={sol.id}
+                                    label={sol.name}
+                                    count={sol.count}
+                                    active={view === 'ideas' && selectedSolution === sol.id}
+                                    dot="wb-dot-idea"
+                                    indent
+                                    onClick={() => chooseView('ideas', sol.id)}
+                                />
+                            ))}
+                        <div role="separator" className="wb-rail-divider" />
+                        <div className="wb-rail-section">Tags</div>
+                        <div className="wb-tag-cloud">
+                            {tags.map((tag) => (
+                                <button
+                                    key={tag}
+                                    type="button"
+                                    className="wb-mini-tag"
+                                    aria-pressed={selectedTag === tag}
+                                    onClick={() => {
+                                        setSelectedTag((current) => (current === tag ? null : tag));
+                                        setGroupOverrides({});
+                                        if (route !== '/notes') navigate('/notes');
+                                        setRailOpen(false);
+                                    }}
+                                >
+                                    {tag}
+                                </button>
+                            ))}
+                        </div>
+                        <div role="separator" className="wb-rail-divider" />
+                        <RailCalendar
+                            today={today}
+                            range={dateRange}
+                            counts={dateCounts}
+                            onSelect={selectDate}
+                            onClear={() => {
+                                setDateRange(null);
+                                setGroupOverrides({});
+                            }}
+                        />
                     </div>
-                    <div role="separator" className="wb-rail-divider" />
-                    <RailCalendar
-                        today={today}
-                        range={dateRange}
-                        counts={dateCounts}
-                        onSelect={selectDate}
-                        onClear={() => {
-                            setDateRange(null);
-                            setGroupOverrides({});
-                        }}
-                    />
                 </nav>
-                <div className="wb-rail-footer">
+                <div className="wb-rail-footer wb-rail-wide-only">
                     <div className="wb-brand-tools">
                         <SyncBadge
                             status={worstStatus(
@@ -1597,6 +1792,7 @@ export function WorkbenchShell({
                     )}
                 </div>
             </aside>
+            {railTooltip.portal}
             <ResizeHandle
                 side="rail"
                 value={railWidth}
@@ -1780,6 +1976,9 @@ export function WorkbenchShell({
                             showPreviews={showPreviews}
                             groupOverrides={groupOverrides}
                             setGroupOverrides={setGroupOverrides}
+                            undatedExpanded={taskUndatedExpanded}
+                            canCollapseUndated={view === 'tasks'}
+                            onToggleUndated={() => toggleUndatedSection(!taskUndatedExpanded)}
                             onToggle={toggleTask}
                             onSelect={(task) => {
                                 setSelected({ type: 'task', value: task });
@@ -1791,47 +1990,49 @@ export function WorkbenchShell({
                                 openEdit({ type: 'task', value: task });
                             }}
                         />
+                    ) : view === 'archive' && !route.endsWith('/solutions') ? (
+                        <EmptyState text={route.endsWith('/notes') ? 'No archived notes.' : 'No archived tasks.'} />
                     ) : (
                         <>
-                            <div className="wb-column-header" role="row">
-                                <div>
-                                    <span className="wb-column-label">Date</span>
-                                    <ColumnHandle
-                                        name="date"
-                                        value={columns.date}
-                                        min={88}
-                                        max={150}
-                                        onChange={(date) => setColumns((current) => ({ ...current, date }))}
-                                    />
-                                </div>
-                                <div>
-                                    <span className="wb-column-label">Title</span>
-                                    <ColumnHandle
-                                        name="title"
-                                        value={columns.title}
-                                        min={140}
-                                        max={480}
-                                        onChange={(title) => setColumns((current) => ({ ...current, title }))}
-                                    />
-                                </div>
-                                {view === 'everything' && (
+                            {(view !== 'archive' || route.endsWith('/solutions')) && (
+                                <div className="wb-column-header" role="row">
                                     <div>
-                                        <span className="wb-column-label">Type</span>
+                                        <span className="wb-column-label">Date</span>
+                                        <ColumnHandle
+                                            name="date"
+                                            value={columns.date}
+                                            min={88}
+                                            max={150}
+                                            onChange={(date) => setColumns((current) => ({ ...current, date }))}
+                                        />
                                     </div>
-                                )}
-                                <div>
-                                    <span className="wb-column-label">
-                                        {view === 'archive' ? 'Tags' : 'Solution / Tag'}
-                                    </span>
-                                    <ColumnHandle
-                                        name="tags"
-                                        value={columns.tags}
-                                        min={90}
-                                        max={360}
-                                        onChange={(tags) => setColumns((current) => ({ ...current, tags }))}
-                                    />
+                                    <div>
+                                        <span className="wb-column-label">Title</span>
+                                        <ColumnHandle
+                                            name="title"
+                                            value={columns.title}
+                                            min={140}
+                                            max={480}
+                                            onChange={(title) => setColumns((current) => ({ ...current, title }))}
+                                        />
+                                    </div>
+                                    {view === 'everything' && (
+                                        <div>
+                                            <span className="wb-column-label">Type</span>
+                                        </div>
+                                    )}
+                                    <div>
+                                        <span className="wb-column-label">Solution / Tag</span>
+                                        <ColumnHandle
+                                            name="tags"
+                                            value={columns.tags}
+                                            min={90}
+                                            max={360}
+                                            onChange={(tags) => setColumns((current) => ({ ...current, tags }))}
+                                        />
+                                    </div>
                                 </div>
-                            </div>
+                            )}
                             {(() => {
                                 const monthGroups = groups.filter(([key]) => key.startsWith('month:'));
                                 const expandMatches = Boolean(query.trim() || selectedTag || dateRange);
@@ -2920,6 +3121,9 @@ function RailItem({
         <button
             className={`wb-rail-item${indentClass}`}
             type="button"
+            aria-label={count ? `${label} ${count}` : label}
+            data-tooltip={label}
+            data-tooltip-pos="top-left"
             aria-current={active ? 'page' : undefined}
             onClick={onClick}
         >
@@ -2932,6 +3136,60 @@ function RailItem({
         </button>
     );
 }
+
+function useCollapsedRailTooltip(enabled: boolean) {
+    const [target, setTarget] = useState<HTMLElement | null>(null);
+    const tooltipRef = useRef<HTMLDivElement>(null);
+    const dismiss = useCallback(() => setTarget(null), []);
+    const show = (event: ReactFocusEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) => {
+        if (!enabled || !window.matchMedia('(min-width: 901px)').matches) return;
+        if (!(event.target instanceof Element)) return;
+        const control = event.target.closest<HTMLElement>('[data-tooltip]');
+        if (control && event.currentTarget.contains(control)) setTarget(control);
+    };
+    const hide = (event: ReactFocusEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) => {
+        if (target && event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return;
+        if (event.type === 'mouseout' && document.activeElement === target) return;
+        if (event.type === 'blur' && target?.matches(':hover')) return;
+        dismiss();
+    };
+
+    useLayoutEffect(() => {
+        const tooltip = tooltipRef.current;
+        const rail = target?.closest('.wb-rail');
+        if (!enabled || !target || !tooltip || !rail) return;
+        const railBounds = rail.getBoundingClientRect();
+        const itemBounds = target.getBoundingClientRect();
+        const bounds = tooltip.getBoundingClientRect();
+        tooltip.style.left = `${Math.max(8, Math.min(railBounds.right + 6, window.innerWidth - bounds.width - 8))}px`;
+        tooltip.style.top = `${Math.max(8, Math.min(itemBounds.top + (itemBounds.height - bounds.height) / 2, window.innerHeight - bounds.height - 8))}px`;
+        tooltip.style.visibility = 'visible';
+        window.addEventListener('scroll', dismiss, true);
+        window.addEventListener('resize', dismiss);
+        return () => {
+            window.removeEventListener('scroll', dismiss, true);
+            window.removeEventListener('resize', dismiss);
+        };
+    }, [enabled, target, dismiss]);
+
+    return {
+        onMouseOver: show,
+        onMouseOut: hide,
+        onFocus: show,
+        onBlur: hide,
+        dismiss,
+        portal:
+            enabled &&
+            target &&
+            createPortal(
+                <div ref={tooltipRef} className="wb-collapsed-rail-tooltip" aria-hidden="true">
+                    {target.dataset.tooltip}
+                </div>,
+                document.body
+            ),
+    };
+}
+
 function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
     return (
         <div className="wb-empty">
@@ -3002,6 +3260,9 @@ function TaskList({
     showPreviews,
     groupOverrides,
     setGroupOverrides,
+    undatedExpanded,
+    canCollapseUndated,
+    onToggleUndated,
     selectedId,
     onShowCompleted,
     onToggle,
@@ -3017,6 +3278,9 @@ function TaskList({
     showPreviews: boolean;
     groupOverrides: Record<string, boolean>;
     setGroupOverrides: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+    undatedExpanded: boolean;
+    canCollapseUndated: boolean;
+    onToggleUndated: () => void;
     selectedId: string | null;
     onShowCompleted: () => void;
     onToggle: (task: ServerTask) => void;
@@ -3101,10 +3365,29 @@ function TaskList({
         <div className="wb-task-list">
             {undated.length > 0 && (
                 <section aria-label="No date">
-                    <div className="wb-group-header wb-undated-header">
-                        No date <span>{undated.length}</span>
-                    </div>
-                    {undated.map(renderTask)}
+                    {canCollapseUndated ? (
+                        <button
+                            type="button"
+                            className="wb-group-header wb-undated-header"
+                            aria-expanded={undatedExpanded}
+                            onClick={onToggleUndated}
+                        >
+                            <span className="wb-group-label">
+                                {undatedExpanded ? (
+                                    <ChevronDown size={13} aria-hidden="true" />
+                                ) : (
+                                    <ChevronRight size={13} aria-hidden="true" />
+                                )}
+                                No date
+                            </span>
+                            <span>{undated.length}</span>
+                        </button>
+                    ) : (
+                        <div className="wb-group-header wb-undated-header">
+                            No date <span>{undated.length}</span>
+                        </div>
+                    )}
+                    {undatedExpanded && undated.map(renderTask)}
                 </section>
             )}
             {[...grouped.entries()].map(([monthKey, items]) => {

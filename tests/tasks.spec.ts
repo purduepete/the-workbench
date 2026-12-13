@@ -269,6 +269,42 @@ test('moves selected steps from an edited undated task into a new dated task', a
     });
 });
 
+test('Tasks remembers the No date section without hiding the dedicated view', async ({ page, request }) => {
+    const response = await request.post('/api/tasks/mutations', {
+        headers: { Origin: workerOrigin() },
+        data: {
+            kind: 'save',
+            mutationId: crypto.randomUUID(),
+            id: crypto.randomUUID(),
+            taskDate: null,
+            category: 'home',
+            title: 'Undated preference',
+            body: '',
+            updatedAt: new Date().toISOString(),
+        },
+    });
+    expect(response.ok()).toBe(true);
+    await page.goto('/tasks');
+    await chooseSpace(page, 'Personal');
+    const section = page.getByRole('region', { name: 'No date' });
+    const toggle = section.getByRole('button', { name: /^No date/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(taskRow(page, 'Undated preference')).toBeHidden();
+    await toggle.click();
+    await page.reload();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(taskRow(page, 'Undated preference')).toBeVisible();
+    await toggle.click();
+    await searchTasks(page).fill('Undated preference');
+    await expect(taskRow(page, 'Undated preference')).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(taskRow(page, 'Undated preference')).toBeHidden();
+    await searchTasks(page).clear();
+    await openView(page, 'No date');
+    await expect(taskRow(page, 'Undated preference')).toBeVisible();
+});
+
 test('sync status sits in the rail footer on Notes and Tasks, and phones open it from the navigation button', async ({
     page,
 }) => {

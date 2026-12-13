@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export type Route = '/notes' | '/tasks' | '/ideas';
+export type Route = '/notes' | '/tasks' | '/ideas' | '/archive/notes' | '/archive/tasks' | '/archive/solutions';
 
 /** Notes is the home page: `/` and unknown paths open it. */
-const readRoute = (): Route =>
-    window.location.pathname === '/tasks' ? '/tasks' : window.location.pathname === '/ideas' ? '/ideas' : '/notes';
+const readRoute = (): Route => {
+    const path = window.location.pathname;
+    if (path === '/archive') return '/archive/solutions';
+    return path === '/tasks' ||
+        path === '/ideas' ||
+        path === '/archive/notes' ||
+        path === '/archive/tasks' ||
+        path === '/archive/solutions'
+        ? path
+        : '/notes';
+};
 
 /** Page links use pushState and back/forward use popstate, with a shared draft guard. */
 export function useRoute(canNavigate: () => boolean = () => true): [Route, (next: Route) => void] {

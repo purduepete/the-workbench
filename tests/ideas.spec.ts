@@ -482,6 +482,11 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByLabel('Reader actions').getByRole('button', { name: 'Archive', exact: true }).click();
     await openView(page, 'Archived');
+    const solutions = rail(page).getByRole('button', { name: 'Solutions', exact: true });
+    await expect(solutions).toBeVisible();
+    await expect(solutions).toHaveAttribute('aria-current', 'page');
+    await page.reload();
+    await expect(solutions).toBeVisible();
     // Archived groups may already be expanded when the calendar filter is active.
     const unassigned = page.locator('.wb-list').getByRole('button', { name: /^Unassigned(\s|$)/ });
     if ((await unassigned.getAttribute('aria-expanded')) === 'false') await unassigned.click();
@@ -491,6 +496,34 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await page.getByLabel('Reader actions').getByRole('button', { name: 'Restore', exact: true }).click();
     await openView(page, 'Everything');
     await expect(page.getByRole('button', { name: 'Edit Reading nook plan', exact: true })).toBeVisible();
+});
+
+test('Archive categories are listed in the rail and its expanded state persists', async ({ page }) => {
+    await page.goto('/archive/solutions');
+    const search = page.getByRole('searchbox');
+    await search.fill('No archived solution matches this search');
+    await expect(page.getByText('No entries match this search.')).toBeVisible();
+    await search.clear();
+    const archive = rail(page).getByRole('button', { name: 'Archived', exact: true });
+    await expect(archive).toHaveAttribute('aria-expanded', 'false');
+    await archive.click();
+    const categories = rail(page).getByLabel('Archive categories');
+    const notes = categories.getByRole('button', { name: 'Notes', exact: true });
+    const tasks = categories.getByRole('button', { name: 'Tasks', exact: true });
+    const solutions = categories.getByRole('button', { name: 'Solutions', exact: true });
+    await expect(notes).toBeVisible();
+    await expect(tasks).toBeVisible();
+    await expect(solutions).toBeVisible();
+    await notes.click();
+    await expect(page).toHaveURL(/\/archive\/notes$/);
+    await expect(page.getByText('No archived notes.')).toBeVisible();
+    await page.reload();
+    await expect(page).toHaveURL(/\/archive\/notes$/);
+    await expect(notes).toBeVisible();
+    await archive.click();
+    await expect(notes).toBeHidden();
+    await page.reload();
+    await expect(archive).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('switches themes and keeps the page inside a phone viewport', async ({ page }) => {
