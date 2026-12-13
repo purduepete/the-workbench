@@ -39,7 +39,9 @@ import {
 import type { CurrentEntry } from '../shared/journal.js';
 import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from '../shared/tasks.js';
 
-export const SCHEMA_VERSION = 12;
+// Widen max before an additive migration; raise min only after the old release is retired.
+export const SCHEMA_VERSION_MIN = 12;
+export const SCHEMA_VERSION_MAX = 12;
 
 /** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
 export interface IssueLinkRecord {
@@ -1130,8 +1132,11 @@ export class PostgresIdeasStore implements IdeasStore {
         const result = await this.pool.query<{ version: number }>(
             "SELECT version FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'"
         );
-        if (result.rows[0]?.version !== SCHEMA_VERSION)
-            throw new Error(`The Workbench schema version is not ${SCHEMA_VERSION}.`);
+        const version = result.rows[0]?.version;
+        if (!Number.isInteger(version) || version! < SCHEMA_VERSION_MIN || version! > SCHEMA_VERSION_MAX)
+            throw new Error(
+                `The Workbench schema version ${version} is outside ${SCHEMA_VERSION_MIN}..${SCHEMA_VERSION_MAX}.`
+            );
         await this.pool.query('SELECT id, priority FROM public.ideas LIMIT 1');
         await this.pool.query('SELECT mutation_id FROM public.applied_mutations LIMIT 1');
         await this.pool.query('SELECT solution_id FROM public.disabled_solutions LIMIT 1');

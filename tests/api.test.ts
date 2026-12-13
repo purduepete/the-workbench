@@ -689,6 +689,7 @@ describe('PostgresIdeasStore', () => {
                 fakePool((sql) => ({ rows: sql.includes('solutiondeploy_schema') ? [{ version }] : [] }))
             );
         await expect(at(12).ready()).resolves.toBeUndefined();
+        await expect(at(13).ready()).rejects.toThrow(/schema version/);
         await expect(at(11).ready()).rejects.toThrow(/schema version/);
         await expect(at(10).ready()).rejects.toThrow(/schema version/);
         await expect(at(9).ready()).rejects.toThrow(/schema version/);
