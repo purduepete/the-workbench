@@ -10,7 +10,7 @@ for (const theme of ['midnight', 'light']) {
         await titleField(idea).fill(`Tag format ${theme} idea`);
         await addTags(idea, 'example');
         await saveEntry(page);
-        const note = await openNewEntry(page, { view: 'Global' });
+        const note = await openNewEntry(page, { view: 'Global Notes' });
         await titleField(note).fill(`Tag format ${theme} note`);
         await addTags(note, 'example');
         await saveEntry(page);

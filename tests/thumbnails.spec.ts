@@ -37,7 +37,7 @@ const editors: { name: string; view: View; space: Space; kind?: EntryKind; api: 
     { name: 'solution', view: 'Everything', space: 'Personal', kind: 'Solution', api: 'ideas' },
     { name: 'task', view: 'Tasks', space: 'Professional', api: 'tasks', task: true },
     { name: 'daily note', view: 'Daily Notes', space: 'Professional', api: 'journal' },
-    { name: 'global note', view: 'Global', space: 'Professional', api: 'global-notes' },
+    { name: 'global note', view: 'Global Notes', space: 'Professional', api: 'global-notes' },
 ];
 
 /** Opens a list row by title. Task rows also have a "Complete <title>" check button, so tasks match by their content. */

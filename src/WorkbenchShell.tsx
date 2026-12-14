@@ -109,7 +109,7 @@ const STORAGE = {
     archiveExpanded: 'the-workbench.shell-archive-expanded',
     solutionsExpanded: 'the-workbench.shell-solutions-expanded',
 };
-const DEFAULT_COLUMNS = { date: 88, title: 360, tags: 190 };
+const DEFAULT_COLUMNS = { date: 88, title: 360, type: 75, tags: 190 };
 const READER_FONT_DEFAULT = 100;
 const READER_FONT_MIN = 80;
 const READER_FONT_MAX = 200;
@@ -299,7 +299,7 @@ function ResizeHandle({
             aria-label={label}
             aria-valuenow={Math.round(value)}
             tabIndex={0}
-            data-tooltip="Drag to resize · Double-click to reset"
+            data-tooltip="Double-click to reset"
             onDoubleClick={() => onChange(reset)}
             onPointerDown={(event) => {
                 if (event.button !== 0) return;
@@ -348,7 +348,7 @@ function ColumnHandle({
             aria-orientation="vertical"
             aria-label={`Resize ${name} column`}
             tabIndex={0}
-            data-tooltip="Drag to resize · Double-click to reset"
+            data-tooltip="Double-click to reset"
             onDoubleClick={() => onChange(DEFAULT_COLUMNS[name])}
             onPointerDown={(event) => {
                 event.stopPropagation();
@@ -979,7 +979,7 @@ export function WorkbenchShell({
                       archive: `Archived ${route.endsWith('/notes') ? 'Notes' : route.endsWith('/tasks') ? 'Tasks' : 'Solutions'}`,
                       tasks: 'Tasks',
                       undated: 'No date',
-                      global: 'Global',
+                      global: 'Global Notes',
                       pinned: 'Pinned',
                   } as const
               )[view];
@@ -994,7 +994,7 @@ export function WorkbenchShell({
         setSelectedSolution(solutionId);
         setSelectedTag(null);
         setQuery('');
-        setGroupOverrides({});
+        resetFilteredGroupOverrides();
         setRailOpen(false);
         navigate(
             next === 'tasks' || next === 'undated'
@@ -1015,7 +1015,7 @@ export function WorkbenchShell({
         setMaximized(false);
         setSelectedTag(null);
         setQuery('');
-        setGroupOverrides({});
+        resetFilteredGroupOverrides();
         setRailOpen(false);
         navigate(`/archive/${category}`);
     };
@@ -1029,7 +1029,7 @@ export function WorkbenchShell({
         setMaximized(false);
         setConfirmingReaderDeleteId(null);
         setSelectedTag(null);
-        setGroupOverrides({});
+        resetFilteredGroupOverrides();
         if (value === 'work' && (view === 'ideas' || view === 'pinned')) chooseView('everything');
     };
     const matchingItems: ListItem[] = (() => {
@@ -1665,6 +1665,7 @@ export function WorkbenchShell({
         '--wb-reader-width': `${readerWidth}px`,
         '--wb-col-date': `${columns.date}px`,
         '--wb-col-title': `${columns.title}px`,
+        '--wb-col-type': `${columns.type}px`,
         '--wb-col-tags': `${columns.tags}px`,
         '--wb-rail-width': `${railWidth}px`,
     } as CSSProperties;
@@ -1764,6 +1765,13 @@ export function WorkbenchShell({
                         onClick={() => chooseView('everything')}
                     />
                     <RailItem
+                        label="Global Notes"
+                        count={globalNotes.notes.length}
+                        active={view === 'global'}
+                        icon={<Globe size={14} />}
+                        onClick={() => chooseView('global')}
+                    />
+                    <RailItem
                         label="Daily Notes"
                         count={activeEntries.length}
                         active={view === 'daily'}
@@ -1777,33 +1785,6 @@ export function WorkbenchShell({
                         icon={<ListTodo size={14} />}
                         onClick={() => chooseView('tasks')}
                     />
-                    <RailItem
-                        label="No date"
-                        count={
-                            spaceTasks.filter((task) => task.taskDate === null && (!hideCompleted || !task.completed))
-                                .length
-                        }
-                        active={view === 'undated'}
-                        indent
-                        icon={<CalendarOff size={14} />}
-                        onClick={() => chooseView('undated')}
-                    />
-                    <RailItem
-                        label="Global"
-                        count={globalNotes.notes.length}
-                        active={view === 'global'}
-                        icon={<Globe size={14} />}
-                        onClick={() => chooseView('global')}
-                    />
-                    {space === 'home' && (
-                        <RailItem
-                            label="Pinned"
-                            count={activeIdeas.filter((idea) => idea.pinned).length}
-                            active={view === 'pinned'}
-                            icon={<Pin size={14} />}
-                            onClick={() => chooseView('pinned')}
-                        />
-                    )}
                     <div role="separator" className="wb-rail-divider" />
                     <button
                         type="button"
@@ -1860,33 +1841,48 @@ export function WorkbenchShell({
                             />
                         </div>
                     )}
-                    <div className="wb-rail-wide-only">
-                        {space === 'home' && <div role="separator" className="wb-rail-divider" />}
-                        {space === 'home' && (
-                            <button
-                                type="button"
-                                className="wb-rail-item wb-solutions-parent"
-                                aria-label="Solutions"
-                                data-active={view === 'ideas' || undefined}
-                                aria-expanded={solutionsExpanded}
-                                onClick={() => setSolutionsNavigationExpanded(!solutionsExpanded)}
-                                data-tooltip="Solutions"
-                                data-tooltip-pos="top-left"
-                            >
-                                <span>
-                                    <span>Solutions</span>
-                                    <span className="wb-solutions-chevron">
-                                        {solutionsExpanded ? (
-                                            <ChevronDown size={13} aria-hidden="true" />
-                                        ) : (
-                                            <ChevronRight size={13} aria-hidden="true" />
-                                        )}
-                                    </span>
+                    {space === 'home' && <div role="separator" className="wb-rail-divider" />}
+                    {space === 'home' && (
+                        <button
+                            type="button"
+                            className="wb-rail-item wb-solutions-parent"
+                            aria-label="Solutions"
+                            data-active={view === 'ideas' || view === 'pinned' || undefined}
+                            aria-expanded={!railCollapsed && solutionsExpanded}
+                            onClick={() => {
+                                if (railCollapsed) {
+                                    chooseView('ideas');
+                                } else {
+                                    setSolutionsNavigationExpanded(!solutionsExpanded);
+                                }
+                            }}
+                            data-tooltip="Solutions"
+                            data-tooltip-pos="top-left"
+                        >
+                            <span>
+                                <Boxes size={14} aria-hidden="true" />
+                                <span>Solutions</span>
+                                <span className="wb-solutions-chevron">
+                                    {solutionsExpanded ? (
+                                        <ChevronDown size={13} aria-hidden="true" />
+                                    ) : (
+                                        <ChevronRight size={13} aria-hidden="true" />
+                                    )}
                                 </span>
-                            </button>
-                        )}
+                            </span>
+                        </button>
+                    )}
+                    <div className="wb-rail-wide-only">
                         {space === 'home' && solutionsExpanded && (
                             <div className="wb-solutions-children" aria-label="Solutions">
+                                <RailItem
+                                    label="Pinned"
+                                    count={activeIdeas.filter((idea) => idea.pinned).length}
+                                    active={view === 'pinned'}
+                                    icon={<Pin size={14} />}
+                                    indent
+                                    onClick={() => chooseView('pinned')}
+                                />
                                 {solutionGroups.map((sol) => (
                                     <RailItem
                                         key={sol.id}
@@ -2246,17 +2242,17 @@ export function WorkbenchShell({
                                     {view === 'everything' && (
                                         <div>
                                             <span className="wb-column-label">Type</span>
+                                            <ColumnHandle
+                                                name="type"
+                                                value={columns.type}
+                                                min={60}
+                                                max={160}
+                                                onChange={(type) => setColumns((current) => ({ ...current, type }))}
+                                            />
                                         </div>
                                     )}
                                     <div>
                                         <span className="wb-column-label">Solution / Tag</span>
-                                        <ColumnHandle
-                                            name="tags"
-                                            value={columns.tags}
-                                            min={90}
-                                            max={360}
-                                            onChange={(tags) => setColumns((current) => ({ ...current, tags }))}
-                                        />
                                     </div>
                                 </div>
                             }
@@ -2266,14 +2262,17 @@ export function WorkbenchShell({
                                 const renderGroup = ([group, items]: [string, ListItem[]]) => {
                                     const isMonth = group.startsWith('month:');
                                     const expanded =
-                                        groupOverrides[group] ?? (expandMatches || archiveCategory !== 'solutions');
+                                        group === 'undated'
+                                            ? sectionExpanded
+                                            : (groupOverrides[group] ??
+                                              (expandMatches || archiveCategory !== 'solutions'));
                                     const label =
                                         group === 'undated'
                                             ? 'No date'
                                             : archiveCategory === 'solutions'
                                               ? (solutionName(solutionsState.solutions, group.slice(8)) ?? 'Unassigned')
                                               : group === 'evergreen'
-                                                ? 'Global & Pinned'
+                                                ? 'Global'
                                                 : monthLabel(group.slice(6));
                                     const siblings =
                                         archiveCategory === 'solutions'
@@ -2298,7 +2297,11 @@ export function WorkbenchShell({
                                                     type="button"
                                                     className="wb-group-header"
                                                     aria-expanded={expanded}
-                                                    onClick={() =>
+                                                    onClick={() => {
+                                                        if (group === 'undated') {
+                                                            toggleUndatedSection(!expanded);
+                                                            return;
+                                                        }
                                                         setGroupOverrides((current) =>
                                                             expanded
                                                                 ? { ...current, [group]: false }
@@ -2309,8 +2312,8 @@ export function WorkbenchShell({
                                                                       ),
                                                                       [group]: true,
                                                                   }
-                                                        )
-                                                    }
+                                                        );
+                                                    }}
                                                 >
                                                     <span className="wb-group-label">
                                                         {expanded ? (

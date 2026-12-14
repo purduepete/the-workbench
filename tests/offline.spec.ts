@@ -35,7 +35,7 @@ test('first visit prepares a new offline tab, all edit queues survive reload and
     let dialog = await openNewEntry(offline, { view: 'Daily Notes' });
     await detailsField(dialog).fill(journalBody);
     await saveEntry(offline);
-    dialog = await openNewEntry(offline, { view: 'Global' });
+    dialog = await openNewEntry(offline, { view: 'Global Notes' });
     await titleField(dialog).fill(globalTitle);
     await detailsField(dialog).fill('Saved without Internet');
     await saveEntry(offline);

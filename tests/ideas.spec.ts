@@ -29,6 +29,35 @@ async function openManage(page: Page) {
     await openManageSolutions(page);
 }
 
+test('rail sections hide when collapsed and Type column resizing persists', async ({ page }) => {
+    await startInHome(page);
+    await page.goto('/notes');
+    const navigation = rail(page);
+    const solutions = navigation.locator('.wb-solutions-parent');
+    await expect(solutions.locator('svg').first()).toBeVisible();
+    await expect(navigation.getByRole('button', { name: /^No date(\s|$)/ })).toHaveCount(0);
+    await navigation.getByRole('button', { name: 'Collapse navigation', exact: true }).click();
+    await expect(solutions).toBeHidden();
+    await expect(navigation.getByRole('button', { name: 'Archived', exact: true })).toBeHidden();
+    await navigation.getByRole('button', { name: 'Expand navigation', exact: true }).click();
+    await expect(solutions).toBeVisible();
+    if ((await solutions.getAttribute('aria-expanded')) !== 'true') await solutions.click();
+    await expect(
+        navigation.locator('.wb-solutions-children').getByRole('button', { name: /^Pinned(\s|$)/ })
+    ).toBeVisible();
+    const handle = page.getByRole('separator', { name: 'Resize type column', exact: true });
+    const typeWidth = () => handle.evaluate((element) => element.parentElement!.getBoundingClientRect().width);
+    const original = await typeWidth();
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(typeWidth).toBeCloseTo(original + 8, 0);
+    await page.reload();
+    await expect.poll(typeWidth).toBeCloseTo(original + 8, 0);
+    await handle.dblclick();
+    await expect.poll(typeWidth).toBeCloseTo(original, 0);
+    await expect(page.getByRole('separator', { name: 'Resize tags column', exact: true })).toHaveCount(0);
+});
+
 for (const theme of ['midnight', 'light']) {
     test(`site icon has no surrounding border in ${theme}`, async ({ page }) => {
         await startInHome(page);
@@ -282,7 +311,7 @@ test.describe('touch dialog placement', () => {
     const editors = [
         { view: 'Pinned', open: 'New solution' },
         { view: 'Daily Notes', open: 'New note' },
-        { view: 'Global', open: 'New note' },
+        { view: 'Global Notes', open: 'New note' },
         { view: 'Tasks', open: 'New task' },
     ];
     for (const viewport of [
@@ -481,9 +510,14 @@ test('capture, search, pin, edit and archive a solution', async ({ page }) => {
     await openEntry(page, 'Reading nook plan');
     await reader(page).getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByLabel('Reader actions').getByRole('button', { name: 'Archive', exact: true }).click();
-    await openView(page, 'Archived');
-    const solutions = rail(page).getByRole('button', { name: 'Solutions', exact: true });
-    await expect(solutions).toBeVisible();
+    const archive = rail(page).getByRole('button', { name: 'Archived', exact: true });
+    // Archived toggles its category list and remembers that state, so expand it only when collapsed.
+    if ((await archive.getAttribute('aria-expanded')) !== 'true') await archive.click();
+    await expect(archive).toHaveAttribute('aria-expanded', 'true');
+    const solutions = rail(page)
+        .getByLabel('Archive categories')
+        .getByRole('button', { name: /^Solutions(\s|$)/ });
+    await solutions.click();
     await expect(solutions).toHaveAttribute('aria-current', 'page');
     await page.reload();
     await expect(solutions).toBeVisible();

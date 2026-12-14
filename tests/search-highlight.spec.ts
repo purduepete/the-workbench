@@ -25,7 +25,7 @@ test('search highlights matching text in solutions, notes and tasks and clears w
     await search.fill('');
     await expect.poll(() => highlighted(page)).toEqual([]);
 
-    const note = await openNewEntry(page, { view: 'Global' });
+    const note = await openNewEntry(page, { view: 'Global Notes' });
     await titleField(note).fill(`Note about ${word}`);
     await saveEntry(page);
     await page.getByRole('searchbox').fill(word);

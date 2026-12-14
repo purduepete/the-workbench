@@ -61,6 +61,10 @@ test('undated task icon aligns with the global icon', async ({ page }) => {
     });
     expect(task.ok()).toBe(true);
     await page.reload();
+    await page
+        .getByRole('region', { name: 'No date', exact: true })
+        .getByRole('button', { name: /^No date/ })
+        .click();
     const row = (title: string) => page.locator('.wb-list-row').filter({ hasText: title });
     const globalIcon = row(`Global ${suffix}`).locator('svg[aria-label="Global"]');
     const undatedIcon = row(`Undated ${suffix}`).locator('svg[aria-label="No date"]');
@@ -484,7 +488,7 @@ test('new Personal and Professional notes show a Date field, and Global notes ha
         await expect(dialog.getByRole('button', { name: /^Date: \d{2}\/\d{2}\/\d{4}$/ })).toBeVisible();
         await closeDialog(dialog);
     }
-    const dialog = await openNewEntry(page, { view: 'Global' });
+    const dialog = await openNewEntry(page, { view: 'Global Notes' });
     await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
     await expect(dialog.locator('.entry-context')).toContainText('Global');
     await expect(dialog.getByRole('button', { name: /^Date: / })).toHaveCount(0);
@@ -722,7 +726,7 @@ test('solution, note and task editors share the same desktop height', async ({ p
     const editors = [
         { space: 'Personal' as const, view: 'Pinned', heading: 'New solution' },
         { space: undefined, view: 'Daily Notes', heading: 'New note' },
-        { space: undefined, view: 'Global', heading: 'New note' },
+        { space: undefined, view: 'Global Notes', heading: 'New note' },
         { space: undefined, view: 'Tasks', heading: 'New task' },
     ];
 
@@ -890,7 +894,7 @@ for (const { theme, width } of [
             '4. Fourth item',
         ].join('\n');
         const title = `List markers ${theme}`;
-        let dialog = await openNewEntry(page, { view: 'Global' });
+        let dialog = await openNewEntry(page, { view: 'Global Notes' });
         await titleField(dialog).fill(title);
         await detailsField(dialog).fill(markdown);
         await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -1041,7 +1045,7 @@ test.describe('Markdown syntax help on touch', () => {
         await page.addInitScript(() => localStorage.setItem('the-workbench.theme-preference', 'light'));
         await gotoNotes(page);
         await expect(page.locator('html')).toHaveClass(/light/);
-        await openNewEntry(page, { view: 'Global' });
+        await openNewEntry(page, { view: 'Global Notes' });
         const dialog = entryDialog(page, 'New note');
         const help = dialog.getByRole('button', { name: 'Markdown syntax help' });
         // A late font swap changes the label width, so measure after fonts settle.
@@ -1083,7 +1087,7 @@ test('global notes can be searched and reopened without pin controls', async ({ 
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoNotes(page);
     const title = `Global ${Date.now()}`;
-    const dialog = await openNewEntry(page, { view: 'Global' });
+    const dialog = await openNewEntry(page, { view: 'Global Notes' });
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
     await titleField(dialog).fill(title);
     await detailsField(dialog).fill('Reference for later');
@@ -1095,19 +1099,27 @@ test('global notes can be searched and reopened without pin controls', async ({ 
     // On a phone the reader covers the list, so return to the list before using the group header.
     await reader(page).getByRole('button', { name: 'Back to list', exact: true }).click();
 
-    const group = page.getByRole('region', { name: 'Global & Pinned', exact: true });
+    const group = page.getByRole('region', { name: 'Global', exact: true });
     const header = group.locator('.wb-group-header');
     await expect(header).toHaveAttribute('aria-expanded', 'true');
     await header.click();
     await expect(header).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('.wb-list-row', { hasText: title })).toBeHidden();
+    await openView(page, 'Daily Notes');
+    await openView(page, 'Everything');
+    await expect(header).toHaveAttribute('aria-expanded', 'false');
+    await openView(page, 'Global Notes');
+    await expect(header).toHaveAttribute('aria-expanded', 'false');
     await header.click();
     await expect(page.locator('.wb-list-row', { hasText: title })).toBeVisible();
+    await openView(page, 'Daily Notes');
+    await openView(page, 'Global Notes');
+    await expect(header).toHaveAttribute('aria-expanded', 'true');
 
-    await page.getByRole('searchbox', { name: 'Search Global', exact: true }).fill(title);
+    await page.getByRole('searchbox', { name: 'Search Global Notes', exact: true }).fill(title);
     await expect(page.locator('.wb-list-row', { hasText: title })).toBeVisible();
     await page.reload();
-    await openView(page, 'Global');
+    await openView(page, 'Global Notes');
     await openEntry(page, title);
     await expect(reader(page).getByText('Reference for later', { exact: true })).toBeVisible();
     await reader(page).getByRole('button', { name: 'Edit', exact: true }).click();
@@ -1120,7 +1132,7 @@ test('global notes can be searched and reopened without pin controls', async ({ 
 test('global note editor previews Markdown and submits its hidden textarea value', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoNotes(page);
-    const dialog = await openNewEntry(page, { view: 'Global' });
+    const dialog = await openNewEntry(page, { view: 'Global Notes' });
     const body = detailsField(dialog);
     await titleField(dialog).fill('Markdown global note');
     await body.fill('A **global** note.');
@@ -1268,8 +1280,8 @@ for (const { theme, width } of [
         await expect(olderRow).toBeVisible();
 
         // The global group sits in the Global view and collapses on its own header.
-        await openView(page, 'Global');
-        const globalGroup = page.getByRole('region', { name: 'Global & Pinned', exact: true });
+        await openView(page, 'Global Notes');
+        const globalGroup = page.getByRole('region', { name: 'Global', exact: true });
         const globalToggle = globalGroup.locator('.wb-group-header');
         const globalCard = page.locator('.wb-list-row', { hasText: globalTitle });
         await expect(globalToggle).toHaveAttribute('aria-expanded', 'true');

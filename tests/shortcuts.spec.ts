@@ -1,4 +1,4 @@
-import { chooseSpace, expect, openEntry, openNewEntry, openView, rail, reader, test } from './fixtures';
+import { chooseSpace, expect, openEntry, openNewEntry, rail, reader, test } from './fixtures';
 
 test('the home page is Notes', async ({ page }) => {
     await page.goto('/');
@@ -106,7 +106,10 @@ test('arrows select visible rows and update the reader without wrapping or inter
         expect(response.ok()).toBe(true);
     }
     await page.reload();
-    await openView(page, 'No date');
+    await page
+        .getByRole('region', { name: 'No date', exact: true })
+        .getByRole('button', { name: /^No date/ })
+        .click();
     const search = page.getByRole('searchbox');
     await search.fill(prefix);
     const rows = page.locator('.wb-task-row');

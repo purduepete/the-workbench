@@ -14,7 +14,7 @@ The calendar below Tags filters by date, with today selected initially. Click a 
 inclusive range; on touch screens, tap the first and last dates. Clear shows all dates, and Today selects today.
 Calendar counts reflect the active view, space, company, search, tags and completion filter before the date filter.
 Global notes and undated tasks remain visible regardless of the date filter. Solution entries use their last-updated date.
-Changing filters preserves the expanded or collapsed state of Global & Pinned and No date.
+Changing filters or views preserves the expanded or collapsed state of Global and No date. No date shares its state between Everything and Tasks.
 Filtered months show all matching dates. When the date filter is cleared, month sections show today, the preceding 4
 local calendar days, and future entries; expand a month to show older entries. The Previews button shows or hides
 short excerpts in list rows.
@@ -29,7 +29,10 @@ has no default. Clear the company filter before reordering notes.
 Use the gear beside the filter to manage companies and choose both space defaults. Each company's gear can rename,
 archive, restore or delete an unused company. A company used by a task or note cannot be deleted. Moving an entry between spaces keeps its company,
 and a split task inherits its source task's company.
-Tasks may be undated, and their dates can be changed or cleared. No date in the left rail shows undated tasks.
+Tasks may be undated, and their dates can be changed or cleared. Undated tasks appear in the No date list group.
+
+The rail lists Global Notes above Daily Notes. Pinned is inside the expandable Solutions section.
+When the rail is collapsed, Archived and Solutions are hidden. The Type column can be resized; double-click its divider to reset it.
 In the task reader, activate a checklist step to cycle through open, complete, and skipped.
 Skipped steps are struck out and excluded from the progress total. Activating a skipped step reopens it.
 From the task editor, select checklist steps to move into a new dated task. Saving creates the new task and saves

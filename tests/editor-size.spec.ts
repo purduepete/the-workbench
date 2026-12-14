@@ -6,7 +6,7 @@ const editors: { name: string; view: View; space?: Space }[] = [
     { name: 'solution', view: 'Pinned', space: 'Personal' },
     { name: 'task', view: 'Tasks' },
     { name: 'daily note', view: 'Daily Notes' },
-    { name: 'global note', view: 'Global' },
+    { name: 'global note', view: 'Global Notes' },
 ];
 
 test('desktop editors fill the window with a 16px margin, cap their width and resize from the bottom edge', async ({

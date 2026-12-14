@@ -64,7 +64,7 @@ test('global notes show under Everything and Global in both spaces and stay glob
     await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Previews', exact: true }).click();
 
-    const dialog = await openNewEntry(page, { view: 'Global' });
+    const dialog = await openNewEntry(page, { view: 'Global Notes' });
     await expect(dialog.getByRole('heading', { name: 'New note', exact: true })).toBeVisible();
     await titleField(dialog).fill('Reference list');
     await saveEntry(page);
@@ -78,13 +78,13 @@ test('global notes show under Everything and Global in both spaces and stay glob
     }
     await openView(page, 'Everything');
     await expect(
-        page.getByRole('region', { name: 'Global & Pinned' }).getByRole('button', { name: 'Edit Reference list' })
+        page.getByRole('region', { name: 'Global' }).getByRole('button', { name: 'Edit Reference list' })
     ).toBeVisible();
     await openView(page, 'Daily Notes');
     await expect(note).toHaveCount(0);
 
     // A saved global note has no Date and its type cannot change, so it stays global.
-    await openView(page, 'Global');
+    await openView(page, 'Global Notes');
     const editor = await openEntryEditor(page, 'Reference list');
     await expect(editor.getByRole('heading', { name: 'Edit note', exact: true })).toBeVisible();
     await expect(editor.getByText('Date', { exact: true })).toHaveCount(0);

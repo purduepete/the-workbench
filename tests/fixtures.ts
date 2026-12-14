@@ -75,6 +75,10 @@ export async function chooseSpace(page: Page, space: Space) {
 /** Opens a rail view or solution. */
 export async function openView(page: Page, view: View) {
     await openRail(page);
+    if (view === 'Pinned') {
+        const solutions = rail(page).locator('.wb-solutions-parent');
+        if ((await solutions.getAttribute('aria-expanded')) !== 'true') await solutions.click();
+    }
     await rail(page)
         .getByRole('button', { name: new RegExp(`^${escapeRegExp(view)}(\\s|$)`) })
         .click();

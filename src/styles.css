@@ -4407,6 +4407,29 @@ div.markdown-task-text {
 .wb-resizer.dragging::after {
     display: none;
 }
+/* Resize hints stay quiet: the cursor already says "drag", so they appear late and only mention reset. */
+.wb-resizer[data-tooltip]::after,
+.wb-column-resizer[data-tooltip]::after {
+    padding: 2px 6px;
+    border-color: var(--border);
+    background: var(--page);
+    color: var(--quiet);
+    font-size: 11px;
+    font-weight: 450;
+    letter-spacing: 0;
+    text-transform: none;
+    box-shadow: none;
+}
+.wb-resizer[data-tooltip]:hover::after,
+.wb-column-resizer[data-tooltip]:hover::after {
+    transition:
+        opacity 120ms ease 600ms,
+        transform 120ms ease 600ms,
+        visibility 0s linear 600ms;
+}
+.wb-column-resizer.dragging::after {
+    display: none;
+}
 .wb-workspace {
     display: flex;
     flex: 1 1 auto;
@@ -4503,6 +4526,12 @@ div.markdown-task-text {
 @container (max-width: 480px) {
     .wb-range-label-verb {
         display: none;
+    }
+}
+/* With the reader open beside the list, a shorter search keeps the toolbar on one row. */
+@container (max-width: 640px) {
+    .wb-search {
+        max-width: 132px;
     }
 }
 .wb-shell .wb-range-archive {
@@ -4612,7 +4641,9 @@ div.markdown-task-text {
 }
 .wb-list[data-mixed] .wb-column-header,
 .wb-list[data-mixed] .wb-list-row {
-    grid-template-columns: max(88px, var(--wb-col-date)) minmax(140px, var(--wb-col-title)) 75px minmax(80px, 1fr);
+    grid-template-columns:
+        max(88px, var(--wb-col-date)) minmax(140px, var(--wb-col-title)) max(60px, var(--wb-col-type))
+        minmax(80px, 1fr);
 }
 .wb-column-header {
     position: sticky;
@@ -5614,6 +5645,10 @@ span.wb-list-edit-title {
     .wb-rail[data-collapsed] .wb-brand,
     .wb-rail[data-collapsed] .wb-space-select,
     .wb-rail[data-collapsed] .wb-rail-wide-only,
+    .wb-rail[data-collapsed] .wb-archive-parent,
+    .wb-rail[data-collapsed] .wb-archive-children,
+    .wb-rail[data-collapsed] .wb-solutions-parent,
+    .wb-rail[data-collapsed] .wb-rail-divider,
     .wb-rail[data-collapsed] .wb-rail-item > span:first-child > span,
     .wb-rail[data-collapsed] .wb-rail-count,
     .wb-rail[data-collapsed] .wb-archive-chevron,
