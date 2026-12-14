@@ -3985,11 +3985,11 @@ div.markdown-task-text {
 .wb-shell .wb-calendar-day {
     position: relative;
     display: grid;
-    grid-template-rows: 14px 14px;
-    row-gap: 2px;
+    grid-template-rows: 20px 14px;
+    row-gap: 1px;
     min-width: 0;
     height: 41px;
-    padding: 6px 0 2px;
+    padding: 3px 0;
     align-content: center;
     justify-items: center;
     border: 0;
@@ -4014,8 +4014,16 @@ div.markdown-task-text {
     border-radius: 0;
 }
 .wb-shell .wb-calendar-day[data-today='true'] {
-    color: var(--accent-bright);
     font-weight: 700;
+}
+.wb-shell .wb-calendar-day[data-today='true'] > span {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--accent-contrast);
+    background: var(--accent-bright);
 }
 .wb-calendar-summary {
     color: var(--quiet);
@@ -4044,7 +4052,7 @@ div.markdown-task-text {
         inset 0 -1px 0 var(--accent),
         var(--edge-left),
         var(--edge-right);
-    background: transparent;
+    background: var(--row-selected);
 }
 .wb-shell .wb-calendar-day[aria-pressed='true'][data-range-start='true'],
 .wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n + 1) {
@@ -4359,6 +4367,23 @@ div.markdown-task-text {
     width: 3px;
     background: var(--accent);
 }
+/* Full-height pane resizers show their tooltip beside the handle, mid-height. */
+.wb-resizer[data-tooltip]::after,
+.wb-resizer[data-tooltip]:hover::after,
+.wb-resizer[data-tooltip]:focus-visible:not(.pointer-input *)::after {
+    top: 50%;
+    left: calc(100% + 6px);
+    transform: translateY(-50%);
+}
+.wb-resizer[data-side='reader'][data-tooltip]::after,
+.wb-resizer[data-side='reader'][data-tooltip]:hover::after,
+.wb-resizer[data-side='reader'][data-tooltip]:focus-visible:not(.pointer-input *)::after {
+    left: auto;
+    right: calc(100% + 6px);
+}
+.wb-resizer.dragging::after {
+    display: none;
+}
 .wb-workspace {
     display: flex;
     flex: 1 1 auto;
@@ -4367,11 +4392,13 @@ div.markdown-task-text {
     overflow: hidden;
 }
 .wb-topbar {
-    height: 48px;
-    flex: 0 0 48px;
+    container-type: inline-size;
+    min-height: 48px;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 14px;
-    padding: 0 16px 0 20px;
+    padding: 6px 16px 6px 20px;
     border-bottom: 1px solid var(--border);
 }
 .wb-topbar-left,
@@ -4381,6 +4408,15 @@ div.markdown-task-text {
 }
 .wb-topbar-right {
     justify-content: flex-end;
+}
+.wb-topbar-left {
+    flex: 1 1 max-content;
+    min-width: min(100%, max-content);
+}
+.wb-shell .wb-topbar-right {
+    flex: 1 1 max-content;
+    flex-wrap: wrap;
+    min-width: min(100%, max-content);
 }
 .wb-shell .wb-preview-toggle {
     display: inline-flex;
@@ -4431,8 +4467,24 @@ div.markdown-task-text {
 .wb-search {
     position: relative;
     display: flex;
+    flex: 1 1 110px;
     align-items: center;
-    width: min(190px, 22vw);
+    max-width: min(190px, 22vw);
+    min-width: 110px;
+}
+@container (max-width: 860px) {
+    .wb-range-label-extra {
+        display: none;
+    }
+}
+@container (max-width: 480px) {
+    .wb-range-label-verb {
+        display: none;
+    }
+}
+.wb-shell .wb-range-archive {
+    flex-shrink: 0;
+    max-width: none;
 }
 .wb-search svg {
     position: absolute;
@@ -4473,6 +4525,19 @@ div.markdown-task-text {
 .wb-text-button:hover {
     color: var(--text);
     background: var(--hover);
+}
+.wb-text-button:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+}
+.wb-archive-summary {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.6;
+}
+.wb-task-check:disabled {
+    cursor: default;
 }
 .wb-primary-button {
     padding: 0 11px;
@@ -4734,6 +4799,9 @@ div.markdown-task-text {
 .wb-list-select:focus-visible:not(.pointer-input *),
 .wb-task-select:focus-visible:not(.pointer-input *) {
     outline: none;
+}
+span.wb-list-edit-title {
+    pointer-events: none;
 }
 .wb-list-edit-title {
     position: relative;
@@ -5729,7 +5797,7 @@ div.markdown-task-text {
         display: none;
     }
     .wb-search {
-        width: min(132px, 35vw);
+        max-width: min(132px, 35vw);
     }
     .wb-text-button {
         max-width: 105px;
@@ -5804,10 +5872,12 @@ div.markdown-task-text {
         text-overflow: ellipsis;
     }
     .wb-search {
-        width: 92px;
+        flex-basis: 90px;
+        max-width: 92px;
+        min-width: 90px;
     }
     .wb-primary-button {
-        padding-inline: 8px;
+        padding-inline: 5px;
     }
 }
 @media (pointer: coarse) and (max-width: 900px) {

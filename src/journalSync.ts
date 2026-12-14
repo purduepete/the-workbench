@@ -48,6 +48,14 @@ function changeId(state: JournalState, change: JournalOutboxEntry): string {
 
 const serverRow = (state: JournalState, id: string) => state.server.find((row) => row.id === id);
 
+/** Server versions of live notes with no queued change; only these can be archived without a stale version. */
+export function syncedVersions(state: JournalState): Map<string, number> {
+    const pending = new Set(state.outbox.map((change) => changeId(state, change)));
+    return new Map(
+        state.server.filter((row) => !row.deleted && !pending.has(row.id)).map((row) => [row.id, row.version])
+    );
+}
+
 /** The notes to show: the confirmed rows with every queued change applied on top. */
 export function localEntries(state: JournalState): JournalEntry[] {
     const entries = new Map(state.server.filter((row) => !row.deleted).map((row) => [row.id, toJournalEntry(row)]));

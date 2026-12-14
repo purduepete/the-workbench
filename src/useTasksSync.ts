@@ -8,6 +8,7 @@ import {
     markTaskAttempted,
     queueTaskMutation,
     readTasksState,
+    syncedVersions,
     TASKS_STORAGE_KEY,
     writeTasksState,
 } from './tasksSync';
@@ -176,8 +177,10 @@ export function useTasksSync() {
                   ? 'waiting'
                   : 'synced';
     const tasks = useMemo(() => localTasks(state), [state]);
+    const versions = useMemo(() => syncedVersions(state), [state]);
     return {
         tasks,
+        versions,
         ready,
         waiting,
         status,

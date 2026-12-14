@@ -195,6 +195,12 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         );
         backfilled = assignments.rows;
         await pool.query('DELETE FROM public.journal_entries WHERE id = $1', [unclassifiedId]);
+        const archiveMigration = await readFile(
+            new URL('../deploy/postgresql/014_item_archives.sql', import.meta.url),
+            'utf8'
+        );
+        if (!archiveMigration.includes(psqlCommand)) throw new Error('Expected the migration psql error-stop command.');
+        await pool.query(archiveMigration.replace(psqlCommand, ''));
         store = new PostgresIdeasStore(pool);
     });
 
@@ -449,6 +455,68 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
 
     it('is ready after all migrations', async () => {
         await expect(store.ready()).resolves.toBeUndefined();
+    });
+
+    it('archives dated notes and tasks, skips stale or undated ones, and restores on undating', async () => {
+        const access = await pool.query<{ access: boolean }>(
+            `SELECT bool_and(has_table_privilege('sd_the_workbench_runtime', 'public.' || name, privilege)) AS access
+             FROM (VALUES ('item_archives', 'SELECT'), ('item_archives', 'INSERT'), ('item_archives', 'DELETE'),
+                          ('item_archive_mutations', 'SELECT'), ('item_archive_mutations', 'INSERT')) AS p(name, privilege)`
+        );
+        expect(access.rows[0].access).toBe(true);
+        const noteId = randomUUID();
+        const datedId = randomUUID();
+        const undatedId = randomUUID();
+        await store.applyJournal({ ...save(0, 'Archive me'), id: noteId, entryDate: '2026-04-04', category: 'home' });
+        const task = (id: string, taskDate: string | null): Extract<TaskMutation, { kind: 'save' }> => ({
+            kind: 'save',
+            mutationId: randomUUID(),
+            id,
+            taskDate,
+            category: 'home',
+            title: 'Archive task',
+            body: '',
+            updatedAt: '2026-04-04T10:00:00.000Z',
+        });
+        await store.applyTask(task(datedId, '2026-04-04'));
+        await store.applyTask(task(undatedId, null));
+        const mutationId = randomUUID();
+        const archive = {
+            mutationId,
+            archived: true,
+            items: [
+                { itemKind: 'journal' as const, itemId: noteId, expectedVersion: 1 },
+                { itemKind: 'task' as const, itemId: datedId, expectedVersion: 1 },
+                { itemKind: 'task' as const, itemId: undatedId, expectedVersion: 1 },
+                { itemKind: 'task' as const, itemId: randomUUID(), expectedVersion: 1 },
+            ],
+        };
+        const first = await store.archive.apply(archive);
+        expect(first.results.map((item) => item.outcome)).toEqual(['archived', 'archived', 'skipped', 'skipped']);
+        expect(await store.archive.apply(archive)).toEqual({ ...first, state: await store.archive.list() });
+        await expect(store.archive.apply({ ...archive, archived: false })).rejects.toThrow(/different change/);
+        expect(first.state.items.map((item) => item.itemId).sort()).toEqual([noteId, datedId].sort());
+        await store.applyTask({ ...task(datedId, null), previousTaskDate: '2026-04-04' });
+        expect((await store.archive.list()).items.map((item) => item.itemId)).toEqual([noteId]);
+        const restored = await store.archive.apply({
+            mutationId: randomUUID(),
+            archived: false,
+            items: [{ itemKind: 'journal', itemId: noteId, expectedVersion: 99 }],
+        });
+        expect(restored.results[0].outcome).toBe('restored');
+        expect(restored.state.items).toEqual([]);
+        const noteItem = { itemKind: 'journal' as const, itemId: noteId, expectedVersion: 1 };
+        await store.archive.apply({ mutationId: randomUUID(), archived: true, items: [noteItem] });
+        await store.applyJournal({
+            kind: 'delete',
+            mutationId: randomUUID(),
+            id: noteId,
+            entryDate: '2026-04-04',
+            baseVersion: 1,
+        });
+        await store.applyJournal({ ...save(0, 'Revived'), id: noteId, entryDate: '2026-04-04', category: 'home' });
+        expect((await store.archive.list()).items).toEqual([]);
+        await pool.query('DELETE FROM public.tasks WHERE id = ANY($1::uuid[])', [[datedId, undatedId]]);
     });
 
     it('gives each existing daily row its own id and an empty title, and attaches every receipt', async () => {
@@ -784,11 +852,11 @@ describe.skipIf(!enabled)('PostgresIdeasStore journal against a real database', 
         expect((await store.listTasks()).some((task) => task.id === conflicting.id)).toBe(false);
     });
 
-    it('migrates to schema 12 and passes the readiness probe', async () => {
+    it('migrates to schema 13 and passes the readiness probe', async () => {
         const version = await pool.query(
             "SELECT version FROM public.solutiondeploy_schema WHERE app_id = 'the-workbench'"
         );
-        expect(version.rows[0].version).toBe(12);
+        expect(version.rows[0].version).toBe(13);
         expect((await store.listTasks()).find((task) => task.id === existingTaskId)).toMatchObject({
             taskDate: '2026-01-02',
             title: 'Existing task',

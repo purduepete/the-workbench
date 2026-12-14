@@ -649,6 +649,106 @@ describe('global notes', () => {
     });
 });
 
+describe('archive', () => {
+    const archive = (
+        archived: boolean,
+        items: { itemKind: 'task' | 'journal'; itemId: string; expectedVersion: number }[]
+    ) => ({
+        mutationId: randomUUID(),
+        archived,
+        items,
+    });
+    const saveTask = (id: string, taskDate: string | null, previousTaskDate?: string) =>
+        store.applyTask({
+            kind: 'save',
+            mutationId: randomUUID(),
+            id,
+            taskDate,
+            ...(previousTaskDate ? { previousTaskDate } : {}),
+            category: 'home',
+            title: 'Task',
+            body: '',
+            updatedAt: '2026-10-29T20:05:00.000Z',
+        });
+
+    it('archives dated items once per mutation, skips the rest and restores a task that loses its date', async () => {
+        const noteId = randomUUID();
+        const datedId = randomUUID();
+        const undatedId = randomUUID();
+        await store.applyJournal({
+            kind: 'save',
+            mutationId: randomUUID(),
+            id: noteId,
+            entryDate: '2026-10-29',
+            baseVersion: 0,
+            body: 'Note',
+            tags: [],
+            updatedAt: '2026-10-29T20:05:00.000Z',
+            editedLabel: '10/29/2026 13:05',
+        });
+        await saveTask(datedId, '2026-10-29');
+        await saveTask(undatedId, null);
+        const mutation = archive(true, [
+            { itemKind: 'journal', itemId: noteId, expectedVersion: 1 },
+            { itemKind: 'task', itemId: datedId, expectedVersion: 1 },
+            { itemKind: 'task', itemId: undatedId, expectedVersion: 1 },
+            { itemKind: 'journal', itemId: randomUUID(), expectedVersion: 1 },
+        ]);
+        const first = (await (await post('/api/archive/mutations', mutation)).json()) as {
+            results: { outcome: string }[];
+        };
+        expect(first.results.map((item) => item.outcome)).toEqual(['archived', 'archived', 'skipped', 'skipped']);
+        expect(await (await post('/api/archive/mutations', mutation)).json()).toEqual(first);
+        const reused = await post('/api/archive/mutations', { ...mutation, items: mutation.items.slice(1) });
+        expect(reused.status).toBe(409);
+        expect(await reused.json()).toMatchObject({ code: 'archive-mutation-conflict' });
+        await saveTask(datedId, null, '2026-10-29');
+        const state = (await (await fetch(`${origin}/api/archive`)).json()) as { items: { itemId: string }[] };
+        expect(state.items.map((item) => item.itemId)).toEqual([noteId]);
+        await store.applyJournal({
+            kind: 'delete',
+            mutationId: randomUUID(),
+            id: noteId,
+            entryDate: '2026-10-29',
+            baseVersion: 1,
+        });
+        await store.applyJournal({
+            kind: 'save',
+            mutationId: randomUUID(),
+            id: noteId,
+            entryDate: '2026-10-29',
+            baseVersion: 0,
+            body: 'Revived',
+            tags: [],
+            updatedAt: '2026-10-29T20:05:00.000Z',
+            editedLabel: '10/29/2026 13:05',
+        });
+        const revived = (await (await fetch(`${origin}/api/archive`)).json()) as { items: unknown[] };
+        expect(revived.items).toEqual([]);
+    });
+
+    it('guards origin, input and body size', async () => {
+        const one = archive(true, [{ itemKind: 'task', itemId: randomUUID(), expectedVersion: 1 }]);
+        expect((await post('/api/archive/mutations', one, { Origin: 'https://evil.example' })).status).toBe(403);
+        expect((await post('/api/archive/mutations', { ...one, items: [] })).status).toBe(400);
+        const full = archive(
+            true,
+            Array.from({ length: 5000 }, () => ({
+                itemKind: 'journal' as const,
+                itemId: randomUUID(),
+                expectedVersion: 1,
+            }))
+        );
+        expect((await post('/api/archive/mutations', full)).status).toBe(200);
+        const over = {
+            ...full,
+            items: [...full.items, { itemKind: 'task', itemId: randomUUID(), expectedVersion: 1 }],
+        };
+        expect((await post('/api/archive/mutations', over)).status).toBe(400);
+        expect((await post('/api/archive/mutations', { ...one, pad: 'x'.repeat(1_100_000) })).status).toBe(413);
+    });
+});
+
 describe('page routes', () => {
     it('serves the app shell at /notes and 404s other unknown paths', async () => {
         const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
@@ -683,14 +783,14 @@ describe('PostgresIdeasStore', () => {
     const fakePool = (handler: (sql: string, values?: unknown[]) => { rows: unknown[] }) =>
         ({ query: async (sql: string, values?: unknown[]) => handler(sql, values) }) as unknown as Pool;
 
-    it('is ready at schema versions 12 and 13 with company and existing tables', async () => {
+    it('is ready at schema version 13 with archive, company and existing tables', async () => {
         const at = (version: number) =>
             new PostgresIdeasStore(
                 fakePool((sql) => ({ rows: sql.includes('solutiondeploy_schema') ? [{ version }] : [] }))
             );
-        await expect(at(12).ready()).resolves.toBeUndefined();
         await expect(at(13).ready()).resolves.toBeUndefined();
         await expect(at(14).ready()).rejects.toThrow(/schema version/);
+        await expect(at(12).ready()).rejects.toThrow(/schema version/);
         await expect(at(11).ready()).rejects.toThrow(/schema version/);
         await expect(at(10).ready()).rejects.toThrow(/schema version/);
         await expect(at(9).ready()).rejects.toThrow(/schema version/);
@@ -705,14 +805,14 @@ describe('PostgresIdeasStore', () => {
         const missingJournal = new PostgresIdeasStore(
             fakePool((sql) => {
                 if (sql.includes('journal_entries')) throw new Error('relation does not exist');
-                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 12 }] : [] };
+                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 13 }] : [] };
             })
         );
         await expect(missingJournal.ready()).rejects.toThrow(/does not exist/);
         const missingGlobalNotes = new PostgresIdeasStore(
             fakePool((sql) => {
                 if (sql.includes('global_notes')) throw new Error('relation does not exist');
-                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 12 }] : [] };
+                return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 13 }] : [] };
             })
         );
         await expect(missingGlobalNotes.ready()).rejects.toThrow(/does not exist/);
@@ -726,11 +826,13 @@ describe('PostgresIdeasStore', () => {
             'public.company_defaults',
             'public.company_mutations',
             'public.company_assignment_mutations',
+            'public.item_archives',
+            'public.item_archive_mutations',
         ]) {
             const missingTasks = new PostgresIdeasStore(
                 fakePool((sql) => {
                     if (sql.includes(table)) throw new Error('relation does not exist');
-                    return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 12 }] : [] };
+                    return { rows: sql.includes('solutiondeploy_schema') ? [{ version: 13 }] : [] };
                 })
             );
             await expect(missingTasks.ready()).rejects.toThrow(/does not exist/);

@@ -11,6 +11,7 @@ import {
     readJournalState,
     releaseAttempt,
     replaceServer,
+    syncedVersions,
     writeJournalState,
 } from './journalSync';
 import type { JournalNoteInput, JournalState } from './journalSync';
@@ -180,6 +181,7 @@ export function useJournalSync() {
     );
 
     const entries = useMemo(() => localEntries(state), [state]);
+    const versions = useMemo(() => syncedVersions(state), [state]);
     const waiting = state.outbox.length;
     const status: SyncStatus =
         phase === 'offline'
@@ -194,6 +196,7 @@ export function useJournalSync() {
 
     return {
         entries,
+        versions,
         ready,
         status,
         waiting,

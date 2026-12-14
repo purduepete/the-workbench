@@ -17,7 +17,9 @@ import {
 import { JournalOverflowError, JournalSectionRequiredError } from '../shared/journal.js';
 import { taskMutationSchema, taskQuerySchema } from '../shared/tasks.js';
 import { companyActionSchema, companyAssignmentSchema } from '../shared/companies.js';
+import { archiveMutationSchema } from '../shared/archive.js';
 import { CompanyConflict } from './companies.js';
+import { ArchiveMutationConflict } from './archive.js';
 import type { SolutionSource } from './solutions.js';
 import type { IdeasStore } from './store.js';
 import type { OneDriveConfig } from '../shared/oneDrive.js';
@@ -72,6 +74,8 @@ export function createApp(options: {
     app.use('/api/journal/mutations', express.json({ limit: '1mb' }));
     app.use('/api/global-notes/mutations', express.json({ limit: '1mb' }));
     app.use('/api/tasks/mutations', express.json({ limit: '4mb' }));
+    // A full 5,000-item archive batch is about 450 KB.
+    app.use('/api/archive/mutations', express.json({ limit: '1mb' }));
     // Base64 inflates a 10 MiB image by a third, so uploads need more room than the 64kb default.
     app.post('/api/images', express.json({ limit: '15mb' }));
     app.use(express.json({ limit: '64kb' }));
@@ -113,6 +117,17 @@ export function createApp(options: {
             return;
         }
         res.json(await options.store.companies.assign(parsed.data));
+    });
+    app.get('/api/archive', async (_req, res) => {
+        res.json(await options.store.archive.list());
+    });
+    app.post('/api/archive/mutations', async (req, res) => {
+        const parsed = archiveMutationSchema.safeParse(req.body);
+        if (!parsed.success) {
+            res.status(400).json({ error: 'The archive change is invalid.' });
+            return;
+        }
+        res.json(await options.store.archive.apply(parsed.data));
     });
     app.get('/api/onedrive', (_req, res) => {
         res.json({ configuration: options.oneDrive ?? null });
@@ -294,6 +309,10 @@ export function createApp(options: {
     const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
         if (error instanceof CompanyConflict) {
             res.status(409).json({ error: error.message, code: 'company-conflict' });
+            return;
+        }
+        if (error instanceof ArchiveMutationConflict) {
+            res.status(409).json({ error: error.message, code: 'archive-mutation-conflict' });
             return;
         }
         if (error instanceof JournalSectionRequiredError) {

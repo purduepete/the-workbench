@@ -206,7 +206,7 @@ When a sign-in expires, sign in again before browsing. Real-account acceptance r
 selecting and reopening a private image after configuring the registration, including
 on the intended iPhone/iPad and both production access paths.
 
-The header's `Notes | Tasks | Ideas` control switches between pages. Notes is the home page: `/` opens `/notes`, Ideas lives at `/ideas`, and Archive is at `/archive`. The desktop navigation rail can collapse to icons. Archive is a collapsible rail group with Notes, Tasks and Solutions beneath it. The group starts collapsed and its state is saved on the device. Notes and Tasks are placeholders, and archived Solutions appear in Personal. In Tasks, the No date section also starts collapsed and remembers its state. `/notes` is a personal journal. Every note is Personal,
+The header's `Notes | Tasks | Ideas` control switches between pages. Notes is the home page: `/` opens `/notes`, Ideas lives at `/ideas`, and Archive is at `/archive`. The desktop navigation rail can collapse to icons. Archive is a collapsible rail group with Notes, Tasks and Solutions beneath it. The group starts collapsed and its state is saved on the device. Archived daily notes and dated tasks appear under Archive Notes and Tasks, read-only, and leave the main views, counts, search and tags. Archive or restore one item from the reader's menu, or select a calendar range and use Archive/Restore N in range; the range respects the current space, type, tag, company and search filters, and includes completed tasks hidden by Hide done. Global notes and undated tasks can't be archived. Archived Solutions appear in Personal. In Tasks, the No date section also starts collapsed and remembers its state. `/notes` is a personal journal. Every note is Personal,
 Professional or Global: Personal and Professional notes belong to a local day, and Global notes have no date. Journal and global note bodies support Markdown, including headings, lists, tables and links. The info button
 beside the entry label shows syntax examples. Use the Edit / Preview control while writing. **Add section** inserts a
 collapsible `##` heading; new sections start expanded. Raw HTML is shown as text, and links are limited to `http`,
@@ -402,12 +402,14 @@ schema to version 9. Existing tables are unchanged.
 `013_companies.sql` adds the shared company list, space defaults and assignment receipts, and moves the schema to
 version 12. It assigns Microsoft to existing Professional tasks and notes, and Headlong Labs to Personal tasks and
 notes and Unclassified daily notes. Global notes and solution entries are unchanged.
+`014_item_archives.sql` adds archived daily note and task markers and archive receipts, and moves the schema to
+version 13. It only adds tables, so the schema-12 release keeps running while it applies. Run it through
+`Manage-Postgres.ps1 ApplySql -Transactional`, which wraps the file in one transaction.
 Apply pending migrations through
 the reviewed database-change procedure in `Deployment.md` (stop the app, apply them in order as the migrator,
 re-run the `Manage-Postgres.ps1` grant plan, then release). The server reports not ready until all tables
-exist at schema version 12, including daily note ids and titles, ordering and receipt tables, comments, idea priority
-and issue links. It also accepts schema version 13 so the additive archive migration can be applied while this
-release keeps running.
+exist at schema version 13, including daily note ids and titles, ordering and receipt tables, comments, idea priority,
+issue links and archive markers.
 
 An application rollback to a version requiring schema 11 needs a separately reviewed database compatibility
 procedure. Preserve the company tables and columns, stop writes and take a backup before changing schema metadata.

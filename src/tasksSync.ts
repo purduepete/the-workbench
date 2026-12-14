@@ -9,6 +9,22 @@ export interface TasksState {
     conflicts?: TaskSplitMutation[];
 }
 export const emptyTasksState = (): TasksState => ({ server: [], outbox: [] });
+
+/** Server versions of live tasks with no queued change; only these can be archived without a stale version. */
+export function syncedVersions(state: TasksState): Map<string, number> {
+    const pending = new Set(
+        state.outbox.flatMap((change) =>
+            change.kind === 'reorder'
+                ? change.orderedIds
+                : change.kind === 'split'
+                  ? [change.id, change.sourceId]
+                  : [change.id]
+        )
+    );
+    return new Map(
+        state.server.filter((task) => !task.deleted && !pending.has(task.id)).map((task) => [task.id, task.version])
+    );
+}
 export const compareTasks = (a: ServerTask, b: ServerTask) =>
     (b.taskDate ?? '').localeCompare(a.taskDate ?? '') ||
     a.category.localeCompare(b.category) ||

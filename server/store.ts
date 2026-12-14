@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { MemoryCompanyStore, PostgresCompanyStore } from './companies.js';
 import type { CompanyStore } from './companies.js';
+import { MemoryArchiveStore, PostgresArchiveStore } from './archive.js';
+import type { ArchiveStore } from './archive.js';
 import type { Pool, PoolClient } from 'pg';
 import type {
     IdeaFields,
@@ -40,7 +42,7 @@ import type { CurrentEntry } from '../shared/journal.js';
 import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from '../shared/tasks.js';
 
 // Widen max before an additive migration; raise min only after the old release is retired.
-export const SCHEMA_VERSION_MIN = 12;
+export const SCHEMA_VERSION_MIN = 13;
 export const SCHEMA_VERSION_MAX = 13;
 
 /** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
@@ -68,6 +70,7 @@ export const toGithubIssue = (link: IssueLinkRecord | null | undefined): GithubI
 
 export interface IdeasStore {
     readonly companies: CompanyStore;
+    readonly archive: ArchiveStore;
     list(): Promise<ServerIdea[]>;
     getIdea(id: string): Promise<ServerIdea | null>;
     getIssueLink(ideaId: string): Promise<IssueLinkRecord | null>;
@@ -269,6 +272,14 @@ export class MemoryIdeasStore implements IdeasStore {
         const item = kind === 'task' ? this.tasks.get(id) : this.journal.get(id);
         return !!item && !item.deleted;
     });
+    readonly archive = new MemoryArchiveStore((kind, id) => {
+        if (kind === 'journal') {
+            const note = this.journal.get(id);
+            return note && { version: note.version, deleted: note.deleted, dated: true };
+        }
+        const task = this.tasks.get(id);
+        return task && { version: task.version, deleted: task.deleted, dated: task.taskDate !== null };
+    });
     private readonly issueLinks = new Map<string, IssueLinkRecord>();
     private readonly comments = new Map<string, ServerJournalComment>();
     private readonly commentReceipts = new Map<string, JournalCommentReceipt>();
@@ -342,7 +353,10 @@ export class MemoryIdeasStore implements IdeasStore {
             );
             const existing = mutation.kind === 'reorder' ? undefined : this.tasks.get(mutation.id);
             const outcome = changeTasks(tasks, mutation, existing);
-            for (const task of tasks) this.tasks.set(task.id, task);
+            for (const task of tasks) {
+                this.tasks.set(task.id, task);
+                this.archive.release('task', task.id);
+            }
             if (outcome === 'created' && (mutation.kind === 'save' || mutation.kind === 'split'))
                 this.companies.created(
                     'task',
@@ -564,6 +578,7 @@ export class MemoryIdeasStore implements IdeasStore {
                 updatedAt: new Date().toISOString(),
                 version,
             });
+            this.archive.release('journal', id);
             return { outcome: 'deleted', id, entryDate, category: current.category, resultVersion: version };
         }
 
@@ -874,9 +889,11 @@ const toTask = (row: TaskRow): ServerTask => ({
 
 export class PostgresIdeasStore implements IdeasStore {
     readonly companies: PostgresCompanyStore;
+    readonly archive: PostgresArchiveStore;
 
     constructor(private readonly pool: Pool) {
         this.companies = new PostgresCompanyStore(pool);
+        this.archive = new PostgresArchiveStore(pool);
     }
 
     async listTasks(): Promise<ServerTask[]> {
@@ -1014,6 +1031,13 @@ export class PostgresIdeasStore implements IdeasStore {
                          deleted boolean, "updatedAt" timestamptz, version integer)
                      WHERE t.id = c.id`,
                     [JSON.stringify(changed)]
+                );
+                // An archived task that loses its date or is deleted goes back to the main views.
+                await client.query(
+                    `DELETE FROM public.item_archives AS a USING public.tasks AS t
+                     WHERE a.item_kind = 'task' AND a.item_id = t.id AND t.id = ANY($1::uuid[])
+                       AND (t.task_date IS NULL OR t.deleted)`,
+                    [changed.map((task) => task.id)]
                 );
             }
             const receipt: TaskReceipt = {
@@ -1161,6 +1185,8 @@ export class PostgresIdeasStore implements IdeasStore {
         await this.pool.query('SELECT company_id FROM public.journal_entries LIMIT 1');
         await this.pool.query('SELECT mutation_id FROM public.company_mutations LIMIT 1');
         await this.pool.query('SELECT mutation_id FROM public.company_assignment_mutations LIMIT 1');
+        await this.pool.query('SELECT item_kind, item_id, archived_at FROM public.item_archives LIMIT 1');
+        await this.pool.query('SELECT mutation_id, request_hash, results FROM public.item_archive_mutations LIMIT 1');
     }
 
     async listJournal(): Promise<ServerJournalEntry[]> {
@@ -1553,6 +1579,8 @@ export class PostgresIdeasStore implements IdeasStore {
                  WHERE id = $1 RETURNING version`,
                 [id]
             );
+            // A revived note returns to the main views instead of staying archived.
+            await client.query("DELETE FROM public.item_archives WHERE item_kind = 'journal' AND item_id = $1", [id]);
             return {
                 outcome: 'deleted',
                 id,
