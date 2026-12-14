@@ -754,6 +754,13 @@ export function WorkbenchShell({
         }
     };
     const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
+    const resetFilteredGroupOverrides = () => {
+        setGroupOverrides((current) =>
+            Object.fromEntries(
+                Object.entries(current).filter(([group]) => ['evergreen', 'undated', 'section:undated'].includes(group))
+            )
+        );
+    };
     const [today, setToday] = useState(() => localDateKey());
     const [dateRange, setDateRange] = useState<DateRange | null>(() => {
         const date = localDateKey();
@@ -1142,8 +1149,7 @@ export function WorkbenchShell({
         !date || !dateRange || (date >= dateRange.start && date <= dateRange.end);
     const datedItems = matchingItems.filter((item) => matchesDate(item.date));
     const searchExpands = Boolean(query.trim() || selectedTag);
-    const sectionExpanded =
-        groupOverrides['section:undated'] ?? (sectionPreferences.values.undated || (searchExpands && view === 'tasks'));
+    const sectionExpanded = groupOverrides['section:undated'] ?? sectionPreferences.values.undated;
     const archiveItemVisible = useCallback(
         (item: ListItem) =>
             archiveCategory !== 'solutions' || (groupOverrides[item.group] ?? Boolean(searchExpands || dateRange)),
@@ -1294,7 +1300,7 @@ export function WorkbenchShell({
             const anchor = extend && current ? current.anchor : date;
             return { anchor, start: anchor < date ? anchor : date, end: anchor > date ? anchor : date };
         });
-        setGroupOverrides({});
+        resetFilteredGroupOverrides();
     };
     useEffect(() => {
         if (!selected || !listReady || (taskView && !tasks.ready)) return;
@@ -1731,7 +1737,7 @@ export function WorkbenchShell({
                             ]}
                             onChange={(value) => {
                                 setCompanySelection({ space, value });
-                                setGroupOverrides({});
+                                resetFilteredGroupOverrides();
                             }}
                         />
                         <button
@@ -1798,6 +1804,7 @@ export function WorkbenchShell({
                             onClick={() => chooseView('pinned')}
                         />
                     )}
+                    <div role="separator" className="wb-rail-divider" />
                     <button
                         type="button"
                         className="wb-rail-item wb-archive-parent"
@@ -1904,7 +1911,7 @@ export function WorkbenchShell({
                                     aria-pressed={selectedTag === tag}
                                     onClick={() => {
                                         setSelectedTag((current) => (current === tag ? null : tag));
-                                        setGroupOverrides({});
+                                        resetFilteredGroupOverrides();
                                         if (route !== '/notes' && archiveCategory !== 'notes') navigate('/notes');
                                         setRailOpen(false);
                                     }}
@@ -1921,7 +1928,7 @@ export function WorkbenchShell({
                             onSelect={selectDate}
                             onClear={() => {
                                 setDateRange(null);
-                                setGroupOverrides({});
+                                resetFilteredGroupOverrides();
                             }}
                         />
                     </div>
@@ -2022,7 +2029,7 @@ export function WorkbenchShell({
                                 aria-label={`Clear tag filter: ${selectedTag}`}
                                 onClick={() => {
                                     setSelectedTag(null);
-                                    setGroupOverrides({});
+                                    resetFilteredGroupOverrides();
                                 }}
                             >
                                 <span className="wb-active-tag-label">{selectedTag}</span>
@@ -2088,7 +2095,7 @@ export function WorkbenchShell({
                                 placeholder="Search"
                                 onChange={(event) => {
                                     setQuery(event.target.value);
-                                    setGroupOverrides({});
+                                    resetFilteredGroupOverrides();
                                 }}
                             />
                         </label>

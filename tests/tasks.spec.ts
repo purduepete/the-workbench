@@ -296,6 +296,9 @@ test('Tasks remembers the No date section without hiding the dedicated view', as
     await expect(taskRow(page, 'Undated preference')).toBeVisible();
     await toggle.click();
     await searchTasks(page).fill('Undated preference');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(taskRow(page, 'Undated preference')).toBeHidden();
+    await toggle.click();
     await expect(taskRow(page, 'Undated preference')).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');

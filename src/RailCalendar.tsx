@@ -124,7 +124,8 @@ export function RailCalendar({
             >
                 {days.map((day) => {
                     const count = counts.get(day) ?? 0;
-                    const selected = Boolean(range && day >= range.start && day <= range.end);
+                    const inRange = (date: string) => Boolean(range && date >= range.start && date <= range.end);
+                    const selected = inRange(day);
                     return (
                         <button
                             key={day}
@@ -139,6 +140,8 @@ export function RailCalendar({
                             data-today={day === today}
                             data-range-start={day === range?.start}
                             data-range-end={day === range?.end}
+                            data-range-above={selected && inRange(shiftDay(day, -7))}
+                            data-range-below={selected && inRange(shiftDay(day, 7))}
                             aria-pressed={selected}
                             aria-current={day === today ? 'date' : undefined}
                             aria-label={`${formatEntryDate(day)}, ${count} ${count === 1 ? 'entry' : 'entries'}`}

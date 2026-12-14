@@ -23,7 +23,8 @@
     --rail: #070d1d;
     --hover: rgb(148 163 184 / 8%);
     --active: rgb(107 140 174 / 16%);
-    --row-selected: rgb(107 140 174 / 38%);
+    --row-selected: #17304f;
+    --row-selected-edge: #7aa2cc;
     --row-divider: rgb(148 163 184 / 10%);
     --day-divider: rgb(148 163 184 / 34%);
     --dot-work: #6b8cae;
@@ -59,7 +60,8 @@
     --rail: #f8fafc;
     --hover: rgb(15 23 42 / 4.5%);
     --active: rgb(47 71 123 / 10%);
-    --row-selected: rgb(47 71 123 / 18%);
+    --row-selected: #dce6f4;
+    --row-selected-edge: #2f477b;
     --row-divider: rgb(15 23 42 / 8%);
     --day-divider: rgb(15 23 42 / 24%);
     --dot-work: #2f477b;
@@ -3945,7 +3947,7 @@ div.markdown-task-text {
     background: var(--border-strong);
 }
 .wb-rail-section {
-    padding: 14px 9px 5px;
+    padding: 4px 9px 5px;
     color: var(--quiet);
     font-size: 11px;
     font-weight: 650;
@@ -4040,29 +4042,50 @@ div.markdown-task-text {
 .wb-shell .wb-calendar-day[data-outside-month='true'] {
     color: var(--quiet);
 }
-/* One outline per selected run: top and bottom on every day, left edge at the range start or a week's first column, right edge at the range end or a week's last column. */
+/* One outline around the selected range: each edge is drawn only where the neighboring day in that direction is outside the range. */
 .wb-shell .wb-calendar-day[aria-pressed='true'] {
+    --range-edge: color-mix(in srgb, var(--row-selected-edge) 55%, var(--row-selected));
+    --edge-top: inset 0 1px 0 var(--range-edge);
+    --edge-bottom: inset 0 -1px 0 var(--range-edge);
     --edge-left: inset 0 0 transparent;
     --edge-right: inset 0 0 transparent;
-    --radius-left: 0;
-    --radius-right: 0;
-    border-radius: var(--radius-left) var(--radius-right) var(--radius-right) var(--radius-left);
-    box-shadow:
-        inset 0 1px 0 var(--accent),
-        inset 0 -1px 0 var(--accent),
-        var(--edge-left),
-        var(--edge-right);
+    --radius-tl: 0;
+    --radius-tr: 0;
+    --radius-br: 0;
+    --radius-bl: 0;
+    border-radius: var(--radius-tl) var(--radius-tr) var(--radius-br) var(--radius-bl);
+    box-shadow: var(--edge-top), var(--edge-bottom), var(--edge-left), var(--edge-right);
     background: var(--row-selected);
+}
+.wb-shell .wb-calendar-day[aria-pressed='true'][data-range-above='true'] {
+    --edge-top: inset 0 0 transparent;
+}
+.wb-shell .wb-calendar-day[aria-pressed='true'][data-range-below='true'] {
+    --edge-bottom: inset 0 0 transparent;
 }
 .wb-shell .wb-calendar-day[aria-pressed='true'][data-range-start='true'],
 .wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n + 1) {
-    --edge-left: inset 1px 0 0 var(--accent);
-    --radius-left: 6px;
+    --edge-left: inset 1px 0 0 var(--range-edge);
 }
 .wb-shell .wb-calendar-day[aria-pressed='true'][data-range-end='true'],
 .wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n) {
-    --edge-right: inset -1px 0 0 var(--accent);
-    --radius-right: 6px;
+    --edge-right: inset -1px 0 0 var(--range-edge);
+}
+.wb-shell .wb-calendar-day[aria-pressed='true'][data-range-start='true'][data-range-above='false'],
+.wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n + 1)[data-range-above='false'] {
+    --radius-tl: 6px;
+}
+.wb-shell .wb-calendar-day[aria-pressed='true'][data-range-start='true'][data-range-below='false'],
+.wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n + 1)[data-range-below='false'] {
+    --radius-bl: 6px;
+}
+.wb-shell .wb-calendar-day[aria-pressed='true'][data-range-end='true'][data-range-above='false'],
+.wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n)[data-range-above='false'] {
+    --radius-tr: 6px;
+}
+.wb-shell .wb-calendar-day[aria-pressed='true'][data-range-end='true'][data-range-below='false'],
+.wb-shell .wb-calendar-day[aria-pressed='true']:nth-child(7n)[data-range-below='false'] {
+    --radius-br: 6px;
 }
 .wb-calendar-day small {
     display: inline-flex;
@@ -4711,8 +4734,8 @@ div.markdown-task-text {
 .wb-list-row:has(.wb-list-select:focus-visible:not(.pointer-input *)),
 .wb-task-row:has(.wb-task-select:focus-visible:not(.pointer-input *)) {
     box-shadow:
-        inset 0 1px 0 var(--accent),
-        inset 0 -1px 0 var(--accent);
+        inset 0 1px 0 var(--row-selected-edge),
+        inset 0 -1px 0 var(--row-selected-edge);
 }
 .wb-sortable-note {
     position: relative;
@@ -5618,11 +5641,14 @@ span.wb-list-edit-title {
         inset: 0 auto 0 0;
         width: min(300px, calc(100vw - 48px));
         transform: translateX(-105%);
-        box-shadow: var(--shadow);
-        transition: transform 180ms ease;
+        box-shadow: none;
+        transition:
+            transform 180ms ease,
+            box-shadow 180ms ease;
     }
     .wb-rail[data-open] {
         transform: translateX(0);
+        box-shadow: var(--shadow);
     }
     .wb-rail-toggle {
         display: none;
@@ -5737,9 +5763,13 @@ span.wb-list-edit-title {
     }
     .wb-group-header {
         top: 0;
+        height: 40px;
     }
     .wb-week-header {
-        top: 30px;
+        top: 40px;
+    }
+    .wb-search input {
+        height: 40px;
     }
     /* Pane resizers: a 28px touch target around the 1px divider, with a visible grip. */
     .wb-resizer {
@@ -5884,6 +5914,19 @@ span.wb-list-edit-title {
     .wb-mobile-menu {
         margin-right: 0;
     }
+    .wb-mobile-space,
+    .select-trigger.wb-mobile-space {
+        width: 40px;
+        height: 40px;
+        min-width: 40px;
+        min-height: 40px;
+        padding: 0;
+        border-radius: 6px;
+    }
+    .wb-mobile-space > svg:first-child {
+        width: 16px;
+        height: 16px;
+    }
     .wb-topbar-left .wb-view-title {
         margin-left: 11px;
     }
@@ -5936,7 +5979,7 @@ span.wb-list-edit-title {
     .wb-topbar-right .wb-primary-button::before {
         position: absolute;
         z-index: -1;
-        inset: 5px 0;
+        inset: 0;
         border-radius: inherit;
         background: var(--accent);
         content: '';

@@ -14,6 +14,7 @@ The calendar below Tags filters by date, with today selected initially. Click a 
 inclusive range; on touch screens, tap the first and last dates. Clear shows all dates, and Today selects today.
 Calendar counts reflect the active view, space, company, search, tags and completion filter before the date filter.
 Global notes and undated tasks remain visible regardless of the date filter. Solution entries use their last-updated date.
+Changing filters preserves the expanded or collapsed state of Global & Pinned and No date.
 Filtered months show all matching dates. When the date filter is cleared, month sections show today, the preceding 4
 local calendar days, and future entries; expand a month to show older entries. The Previews button shows or hides
 short excerpts in list rows.
