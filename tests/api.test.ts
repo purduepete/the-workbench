@@ -683,13 +683,14 @@ describe('PostgresIdeasStore', () => {
     const fakePool = (handler: (sql: string, values?: unknown[]) => { rows: unknown[] }) =>
         ({ query: async (sql: string, values?: unknown[]) => handler(sql, values) }) as unknown as Pool;
 
-    it('is ready only at schema version 12 with company and existing tables', async () => {
+    it('is ready at schema versions 12 and 13 with company and existing tables', async () => {
         const at = (version: number) =>
             new PostgresIdeasStore(
                 fakePool((sql) => ({ rows: sql.includes('solutiondeploy_schema') ? [{ version }] : [] }))
             );
         await expect(at(12).ready()).resolves.toBeUndefined();
-        await expect(at(13).ready()).rejects.toThrow(/schema version/);
+        await expect(at(13).ready()).resolves.toBeUndefined();
+        await expect(at(14).ready()).rejects.toThrow(/schema version/);
         await expect(at(11).ready()).rejects.toThrow(/schema version/);
         await expect(at(10).ready()).rejects.toThrow(/schema version/);
         await expect(at(9).ready()).rejects.toThrow(/schema version/);

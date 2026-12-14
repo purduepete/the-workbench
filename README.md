@@ -406,7 +406,8 @@ Apply pending migrations through
 the reviewed database-change procedure in `Deployment.md` (stop the app, apply them in order as the migrator,
 re-run the `Manage-Postgres.ps1` grant plan, then release). The server reports not ready until all tables
 exist at schema version 12, including daily note ids and titles, ordering and receipt tables, comments, idea priority
-and issue links.
+and issue links. It also accepts schema version 13 so the additive archive migration can be applied while this
+release keeps running.
 
 An application rollback to a version requiring schema 11 needs a separately reviewed database compatibility
 procedure. Preserve the company tables and columns, stop writes and take a backup before changing schema metadata.

@@ -3904,6 +3904,20 @@ div.markdown-task-text {
     display: flex;
     flex-direction: column;
 }
+.wb-solutions-parent[data-active] {
+    color: var(--text);
+    background: var(--active);
+    font-weight: 550;
+}
+.wb-solutions-chevron {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--muted);
+}
+.wb-solutions-children {
+    display: flex;
+    flex-direction: column;
+}
 .wb-rail .wb-rail-item[data-tooltip]::after,
 .wb-rail[data-collapsed] [data-tooltip]::after {
     display: none;
@@ -5512,6 +5526,7 @@ div.markdown-task-text {
     .wb-rail[data-collapsed] .wb-rail-item > span:first-child > span,
     .wb-rail[data-collapsed] .wb-rail-count,
     .wb-rail[data-collapsed] .wb-archive-chevron,
+    .wb-rail[data-collapsed] .wb-solutions-chevron,
     .wb-shell[data-rail-collapsed] > .wb-resizer[data-side='rail'] {
         display: none;
     }

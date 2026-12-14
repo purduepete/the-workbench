@@ -104,6 +104,7 @@ const STORAGE = {
     space: 'the-workbench.shell-space',
     sections: 'the-workbench.shell-collapsed-sections',
     archiveExpanded: 'the-workbench.shell-archive-expanded',
+    solutionsExpanded: 'the-workbench.shell-solutions-expanded',
 };
 const DEFAULT_COLUMNS = { date: 88, title: 360, tags: 190 };
 const READER_FONT_DEFAULT = 100;
@@ -695,6 +696,13 @@ export function WorkbenchShell({
             return { expanded: false, error: 'Could not read the saved Archive state on this device.' };
         }
     });
+    const [solutionsExpanded, setSolutionsExpanded] = useState(() => {
+        try {
+            return localStorage.getItem(STORAGE.solutionsExpanded) !== 'false';
+        } catch {
+            return true;
+        }
+    });
     const [sectionPreferences, setSectionPreferences] = useState(readSections);
     const setArchiveExpanded = (expanded: boolean) => {
         try {
@@ -703,6 +711,15 @@ export function WorkbenchShell({
         } catch {
             setArchiveState({ expanded, error: 'Could not save the Archive state on this device.' });
         }
+    };
+    const setSolutionsNavigationExpanded = (expanded: boolean) => {
+        try {
+            localStorage.setItem(STORAGE.solutionsExpanded, String(expanded));
+        } catch {
+            setSolutionsExpanded(expanded);
+            return;
+        }
+        setSolutionsExpanded(expanded);
     };
     const updateUndatedPreference = (expanded: boolean) => {
         const values = { ...sectionPreferences.values, undated: expanded };
@@ -949,14 +966,6 @@ export function WorkbenchShell({
         setGroupOverrides({});
         setRailOpen(false);
         navigate(`/archive/${category}`);
-    };
-    const toggleArchiveNavigation = () => {
-        if (view !== 'archive') {
-            setArchiveExpanded(true);
-            chooseArchiveCategory('solutions');
-            return;
-        }
-        setArchiveExpanded(!archiveState.expanded);
     };
     const changeSpace = (value: 'home' | 'work') => {
         if (editorProtection.current || splitProtection.current) return;
@@ -1650,7 +1659,7 @@ export function WorkbenchShell({
                         aria-label="Archived"
                         data-active={view === 'archive' || undefined}
                         aria-expanded={archiveState.expanded}
-                        onClick={toggleArchiveNavigation}
+                        onClick={() => setArchiveExpanded(!archiveState.expanded)}
                         data-tooltip="Archived"
                         data-tooltip-pos="top-left"
                     >
@@ -1694,19 +1703,44 @@ export function WorkbenchShell({
                     )}
                     <div className="wb-rail-wide-only">
                         {space === 'home' && <div role="separator" className="wb-rail-divider" />}
-                        {space === 'home' && <div className="wb-rail-section">Solutions</div>}
-                        {space === 'home' &&
-                            solutionGroups.map((sol) => (
-                                <RailItem
-                                    key={sol.id}
-                                    label={sol.name}
-                                    count={sol.count}
-                                    active={view === 'ideas' && selectedSolution === sol.id}
-                                    dot="wb-dot-idea"
-                                    indent
-                                    onClick={() => chooseView('ideas', sol.id)}
-                                />
-                            ))}
+                        {space === 'home' && (
+                            <button
+                                type="button"
+                                className="wb-rail-item wb-solutions-parent"
+                                aria-label="Solutions"
+                                data-active={view === 'ideas' || undefined}
+                                aria-expanded={solutionsExpanded}
+                                onClick={() => setSolutionsNavigationExpanded(!solutionsExpanded)}
+                                data-tooltip="Solutions"
+                                data-tooltip-pos="top-left"
+                            >
+                                <span>
+                                    <span>Solutions</span>
+                                    <span className="wb-solutions-chevron">
+                                        {solutionsExpanded ? (
+                                            <ChevronDown size={13} aria-hidden="true" />
+                                        ) : (
+                                            <ChevronRight size={13} aria-hidden="true" />
+                                        )}
+                                    </span>
+                                </span>
+                            </button>
+                        )}
+                        {space === 'home' && solutionsExpanded && (
+                            <div className="wb-solutions-children" aria-label="Solutions">
+                                {solutionGroups.map((sol) => (
+                                    <RailItem
+                                        key={sol.id}
+                                        label={sol.name}
+                                        count={sol.count}
+                                        active={view === 'ideas' && selectedSolution === sol.id}
+                                        dot="wb-dot-idea"
+                                        indent
+                                        onClick={() => chooseView('ideas', sol.id)}
+                                    />
+                                ))}
+                            </div>
+                        )}
                         <div role="separator" className="wb-rail-divider" />
                         <div className="wb-rail-section">Tags</div>
                         <div className="wb-tag-cloud">

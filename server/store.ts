@@ -41,7 +41,7 @@ import type { ServerTask, TaskMutation, TaskMutationResponse, TaskOutcome } from
 
 // Widen max before an additive migration; raise min only after the old release is retired.
 export const SCHEMA_VERSION_MIN = 12;
-export const SCHEMA_VERSION_MAX = 12;
+export const SCHEMA_VERSION_MAX = 13;
 
 /** The stored claim or link for one entry. It outlives edits, reassignment and deletion of the entry. */
 export interface IssueLinkRecord {
