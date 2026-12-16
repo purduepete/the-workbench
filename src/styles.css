@@ -4139,12 +4139,22 @@ div.markdown-task-text {
     line-height: 1.2;
     text-align: center;
 }
+.wb-step-mode {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: 7px;
+    margin: 4px 0 6px;
+}
+.wb-step-mode .segment-fill {
+    width: calc((100% - 6px) / 2);
+    border-radius: 5px;
+}
 .wb-step-selection {
     display: grid;
     gap: 8px;
     max-height: 45vh;
     overflow-y: auto;
-    margin: 16px 0;
+    margin: 12px 0 16px;
 }
 .wb-step-selection label {
     position: relative;
@@ -4190,9 +4200,15 @@ div.markdown-task-text {
 }
 .wb-step-actions {
     display: flex;
-    justify-content: flex-end;
+    gap: 12px;
+    justify-content: space-between;
+    align-items: center;
     padding-top: 14px;
     border-top: 1px solid var(--border);
+}
+.wb-step-count {
+    font-size: 12px;
+    color: var(--muted);
 }
 .wb-step-actions .wb-primary-button {
     min-width: 105px;

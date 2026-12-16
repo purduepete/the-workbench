@@ -11,6 +11,7 @@ import {
     AlignLeft,
     Archive,
     ArchiveRestore,
+    ArrowRight,
     Boxes,
     Briefcase,
     Building2,
@@ -2989,7 +2990,9 @@ export function WorkbenchShell({
                                 current.mode === 'new'
                                     ? current.split
                                         ? companies.companyFor('task', current.split.sourceId)
-                                        : companies.defaultFor(space)
+                                        : current.copySourceId
+                                          ? companies.companyFor('task', current.copySourceId)
+                                          : companies.defaultFor(space)
                                     : current.type === 'task'
                                       ? companies.companyFor('task', current.task.id)
                                       : current.type === 'note' && !current.global
@@ -3134,20 +3137,26 @@ export function WorkbenchShell({
                     title={selectingSteps.edits.title}
                     body={selectingSteps.edits.body}
                     onClose={() => setSelectingSteps(null)}
-                    onContinue={(moved, remaining) => {
+                    onContinue={(action, selectedBody, remaining) => {
+                        const split =
+                            action === 'move'
+                                ? {
+                                      sourceId: selectingSteps.source.id,
+                                      sourceTaskDate: selectingSteps.source.taskDate,
+                                      sourceNewTaskDate: selectingSteps.edits.taskDate,
+                                      sourceOriginalTitle: selectingSteps.source.title,
+                                      sourceTitle: selectingSteps.edits.title,
+                                      sourceBody: selectingSteps.source.body,
+                                      sourceEditedBody: selectingSteps.edits.body,
+                                      remainingBody: remaining,
+                                  }
+                                : undefined;
                         setSplitEditing(
                             newEntry('task', {
-                                body: moved,
-                                split: {
-                                    sourceId: selectingSteps.source.id,
-                                    sourceTaskDate: selectingSteps.source.taskDate,
-                                    sourceNewTaskDate: selectingSteps.edits.taskDate,
-                                    sourceOriginalTitle: selectingSteps.source.title,
-                                    sourceTitle: selectingSteps.edits.title,
-                                    sourceBody: selectingSteps.source.body,
-                                    sourceEditedBody: selectingSteps.edits.body,
-                                    remainingBody: remaining,
-                                },
+                                body: selectedBody,
+                                taskCategory: selectingSteps.source.category,
+                                ...(action === 'copy' ? { copySourceId: selectingSteps.source.id } : {}),
+                                ...(split ? { split } : {}),
                             })
                         );
                         setSelectingSteps(null);
@@ -3318,10 +3327,11 @@ function SelectTaskSteps({
     title: string;
     body: string;
     onClose: () => void;
-    onContinue: (moved: string, remaining: string) => void;
+    onContinue: (action: 'move' | 'copy', selectedBody: string, remaining: string) => void;
 }) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const items = useMemo(() => markdownTaskItems(body), [body]);
+    const [mode, setMode] = useState<'move' | 'copy'>('move');
     const [selected, setSelected] = useState<number[]>([]);
     const [error, setError] = useState<string | null>(null);
     useLayoutEffect(() => {
@@ -3334,6 +3344,26 @@ function SelectTaskSteps({
             if (previous?.isConnected) previous.focus({ preventScroll: true });
         };
     }, []);
+    const continueWith = (action: 'move' | 'copy') => {
+        try {
+            const result = splitMarkdownTasks(
+                body,
+                selected.map((index) => items[index])
+            );
+            onContinue(action, result.moved, result.remaining);
+        } catch (problem) {
+            setError(
+                problem instanceof Error
+                    ? problem.message
+                    : `Could not ${action === 'move' ? 'move' : 'copy'} these steps.`
+            );
+        }
+    };
+    const actionVerb = mode === 'move' ? 'Move' : 'Copy';
+    const actionLabel =
+        selected.length === 0
+            ? `${actionVerb} steps`
+            : `${actionVerb} ${selected.length} ${selected.length === 1 ? 'step' : 'steps'}`;
     return (
         <dialog
             ref={dialogRef}
@@ -3351,13 +3381,43 @@ function SelectTaskSteps({
             <div className="idea-form solutions-form">
                 <div className="entry-header">
                     <div className="entry-context">
-                        <h2 id="select-steps-title">Move steps to a new task</h2>
+                        <h2 id="select-steps-title">Send steps to new task</h2>
                     </div>
                     <div className="entry-actions">
                         <DialogCloseButton onClose={onClose} />
                     </div>
                 </div>
-                <p className="field-hint">Choose steps from {title}. They move when you save the new task.</p>
+                <div
+                    className="segmented wb-step-mode"
+                    role="group"
+                    aria-label="Action"
+                    style={{ '--segment-index': mode === 'move' ? 0 : 1 } as CSSProperties}
+                >
+                    <div className="segment-fill" aria-hidden="true" />
+                    <button
+                        className="segment-button"
+                        type="button"
+                        aria-pressed={mode === 'move'}
+                        onClick={() => setMode('move')}
+                    >
+                        <ArrowRight size={14} aria-hidden="true" />
+                        Move
+                    </button>
+                    <button
+                        className="segment-button"
+                        type="button"
+                        aria-pressed={mode === 'copy'}
+                        onClick={() => setMode('copy')}
+                    >
+                        <Copy size={14} aria-hidden="true" />
+                        Copy
+                    </button>
+                </div>
+                <p className="field-hint">
+                    {mode === 'move'
+                        ? `Removes selected steps from ${title} when you save.`
+                        : `Keeps ${title} unchanged and copies selected steps.`}
+                </p>
                 <div className="wb-step-selection">
                     {items.map((item, index) => {
                         const overlap = selected.some(
@@ -3393,23 +3453,16 @@ function SelectTaskSteps({
                     </p>
                 )}
                 <div className="wb-step-actions">
+                    <span className="wb-step-count">
+                        {selected.length === 0 ? 'None selected' : `${selected.length} selected`}
+                    </span>
                     <button
                         className="wb-primary-button"
                         type="button"
                         disabled={selected.length === 0}
-                        onClick={() => {
-                            try {
-                                const result = splitMarkdownTasks(
-                                    body,
-                                    selected.map((index) => items[index])
-                                );
-                                onContinue(result.moved, result.remaining);
-                            } catch (problem) {
-                                setError(problem instanceof Error ? problem.message : 'Could not move these steps.');
-                            }
-                        }}
+                        onClick={() => continueWith(mode)}
                     >
-                        Continue
+                        {actionLabel}
                     </button>
                 </div>
             </div>

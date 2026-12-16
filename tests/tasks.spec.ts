@@ -249,10 +249,10 @@ test('moves selected steps from an edited undated task into a new dated task', a
     const sourceEditor = await editTask(page, 'Undated source');
     await titleField(sourceEditor).fill('Edited source');
     await detailsField(sourceEditor).fill('## Work\n- [ ] Edited first\n- [x] Second');
-    await sourceEditor.getByRole('button', { name: 'Move steps to new task' }).click();
-    const selection = page.getByRole('dialog', { name: 'Move steps to a new task' });
+    await sourceEditor.getByRole('button', { name: 'Send steps to new task' }).click();
+    const selection = page.getByRole('dialog', { name: 'Send steps to new task' });
     await selection.getByRole('checkbox', { name: 'Second' }).check();
-    await selection.getByRole('button', { name: 'Continue' }).click();
+    await selection.getByRole('button', { name: 'Move 1 step' }).click();
     const newTask = entryDialog(page, 'New task');
     await expect(titleField(newTask)).toHaveValue('');
     await expect(detailsField(newTask)).toHaveValue('## Work\n- [x] Second');
@@ -268,6 +268,52 @@ test('moves selected steps from an edited undated task into a new dated task', a
     });
     expect(result.tasks.find((task) => task.title === 'Moved task')).toMatchObject({
         taskDate: today(),
+        body: '## Work\n- [x] Second',
+    });
+});
+
+test('copies selected steps into a new task without changing the source', async ({ page, request }) => {
+    const sourceId = crypto.randomUUID();
+    const response = await request.post('/api/tasks/mutations', {
+        headers: { Origin: workerOrigin() },
+        data: {
+            kind: 'save',
+            mutationId: crypto.randomUUID(),
+            id: sourceId,
+            taskDate: today(),
+            category: 'home',
+            title: 'Source task',
+            body: '## Original\n- [ ] First\n- [x] Second',
+            updatedAt: new Date().toISOString(),
+        },
+    });
+    expect(response.ok()).toBe(true);
+    await page.goto('/tasks');
+    await chooseSpace(page, 'Personal');
+    const sourceEditor = await editTask(page, 'Source task');
+    await titleField(sourceEditor).fill('Edited source');
+    await detailsField(sourceEditor).fill('## Work\n- [ ] Edited first\n- [x] Second');
+    await sourceEditor.getByRole('button', { name: 'Send steps to new task' }).click();
+    const selection = page.getByRole('dialog', { name: 'Send steps to new task' });
+    await selection.getByRole('button', { name: 'Copy', exact: true }).click();
+    await selection.getByRole('checkbox', { name: 'Second' }).check();
+    await selection.getByRole('button', { name: 'Copy 1 step' }).click();
+    const newTask = entryDialog(page, 'New task');
+    await expect(detailsField(newTask)).toHaveValue('## Work\n- [x] Second');
+    await titleField(newTask).fill('Copied task');
+    await newTask.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(newTask).toBeHidden();
+    await expect(sourceEditor).toBeVisible();
+    const result = (await (await request.get('/api/tasks')).json()) as { tasks: ServerTask[] };
+    expect(result.tasks.find((task) => task.id === sourceId)).toMatchObject({
+        title: 'Source task',
+        taskDate: today(),
+        category: 'home',
+        body: '## Original\n- [ ] First\n- [x] Second',
+    });
+    expect(result.tasks.find((task) => task.title === 'Copied task')).toMatchObject({
+        taskDate: today(),
+        category: 'home',
         body: '## Work\n- [x] Second',
     });
 });

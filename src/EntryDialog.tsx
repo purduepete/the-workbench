@@ -19,7 +19,7 @@ import type { Solution } from '../shared/contracts';
 import type { Company } from '../shared/companies';
 import { defaultPriority, statusForSolution } from '../shared/status';
 import { taskLimits } from '../shared/tasks';
-import type { ServerTask } from '../shared/tasks';
+import type { ServerTask, TaskCategory } from '../shared/tasks';
 import { DateField } from './CalendarDialog';
 import { parseTags, tagProblem } from './ideas';
 import { priorityOptions, solutionOptions, statusOptions } from './IdeasPage';
@@ -51,6 +51,8 @@ export type EntryTarget =
           /** Prefill for a new entry made from another one, such as Create task. */
           title?: string;
           body?: string;
+          taskCategory?: TaskCategory;
+          copySourceId?: string;
           split?: {
               sourceId: string;
               sourceTaskDate: string | null;
@@ -670,7 +672,10 @@ export function EntryDialog({
                     {
                         id: task?.id ?? (target.mode === 'new' ? target.id : ''),
                         taskDate: date,
-                        category: task?.category ?? space,
+                        category:
+                            task?.category ??
+                            (target.mode === 'new' && target.type === 'task' ? target.taskCategory : undefined) ??
+                            space,
                         title,
                         body: rawBody,
                     },
@@ -769,8 +774,8 @@ export function EntryDialog({
                                     <button
                                         type="button"
                                         className="icon-button"
-                                        aria-label="Move steps to new task"
-                                        data-tooltip="Move steps to new task"
+                                        aria-label="Send steps to new task"
+                                        data-tooltip="Send steps to new task"
                                         data-tooltip-pos="bottom-right"
                                         onClick={() => {
                                             const form = formRef.current;
@@ -779,12 +784,12 @@ export function EntryDialog({
                                             const title = String(data.get('title') ?? '').trim();
                                             const body = String(data.get('body') ?? '');
                                             if (!title) {
-                                                setFormError('Add a title before moving steps.');
+                                                setFormError('Add a title before sending steps.');
                                                 titleRef.current?.focus();
                                                 return;
                                             }
                                             if (title.length > taskLimits.title || body.length > taskLimits.body) {
-                                                setFormError('Shorten the task title or details before moving steps.');
+                                                setFormError('Shorten the task title or details before sending steps.');
                                                 return;
                                             }
                                             window.clearTimeout(draftTimer.current);
