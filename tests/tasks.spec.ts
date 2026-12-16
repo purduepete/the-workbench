@@ -235,7 +235,7 @@ test('moves selected steps from an edited undated task into a new dated task', a
             taskDate: null,
             category: 'home',
             title: 'Undated source',
-            body: '- [ ] First\n- [x] Second',
+            body: '## Original\n- [ ] First\n- [x] Second',
             updatedAt: new Date().toISOString(),
         },
     });
@@ -248,14 +248,14 @@ test('moves selected steps from an edited undated task into a new dated task', a
         .click();
     const sourceEditor = await editTask(page, 'Undated source');
     await titleField(sourceEditor).fill('Edited source');
-    await detailsField(sourceEditor).fill('- [ ] Edited first\n- [x] Second');
+    await detailsField(sourceEditor).fill('## Work\n- [ ] Edited first\n- [x] Second');
     await sourceEditor.getByRole('button', { name: 'Move steps to new task' }).click();
     const selection = page.getByRole('dialog', { name: 'Move steps to a new task' });
     await selection.getByRole('checkbox', { name: 'Second' }).check();
     await selection.getByRole('button', { name: 'Continue' }).click();
     const newTask = entryDialog(page, 'New task');
     await expect(titleField(newTask)).toHaveValue('');
-    await expect(detailsField(newTask)).toHaveValue('- [x] Second');
+    await expect(detailsField(newTask)).toHaveValue('## Work\n- [x] Second');
     await titleField(newTask).fill('Moved task');
     await newTask.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(newTask).toBeHidden();
@@ -264,11 +264,11 @@ test('moves selected steps from an edited undated task into a new dated task', a
     expect(result.tasks.find((task) => task.id === sourceId)).toMatchObject({
         title: 'Edited source',
         taskDate: null,
-        body: '- [ ] Edited first\n',
+        body: '## Work\n- [ ] Edited first\n',
     });
     expect(result.tasks.find((task) => task.title === 'Moved task')).toMatchObject({
         taskDate: today(),
-        body: '- [x] Second',
+        body: '## Work\n- [x] Second',
     });
 });
 

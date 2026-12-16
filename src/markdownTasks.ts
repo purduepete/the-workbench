@@ -14,6 +14,52 @@ export interface MarkdownTaskItem {
     text: string;
 }
 
+type MarkdownHeadingContext = {
+    start: number;
+    depth: number;
+    markdown: string;
+};
+
+function taskHeadingContexts(body: string): Map<number, MarkdownHeadingContext[]> {
+    const root = markdownParser.parse(body);
+    const contexts = new Map<number, MarkdownHeadingContext[]>();
+
+    const visit = (nodes: RootContent[], inherited: MarkdownHeadingContext[]) => {
+        let headings = [...inherited];
+        for (const node of nodes) {
+            if (node.type === 'heading') {
+                const start = node.position?.start.offset;
+                const end = node.position?.end.offset;
+                if (start === undefined || end === undefined)
+                    throw new Error('Markdown heading has no source position.');
+                const source = body.slice(start, end).split(/\r?\n/, 1)[0];
+                const text = source
+                    .replace(/^\s*(?:>[ \t]*)*/, '')
+                    .trim()
+                    .replace(/^#{1,6}[ \t]+/, '')
+                    .replace(/[ \t]+#+[ \t]*$/, '');
+                headings = headings.filter((heading) => heading.depth < node.depth);
+                headings.push({ start, depth: node.depth, markdown: `${'#'.repeat(node.depth)} ${text}` });
+                continue;
+            }
+
+            if (node.type === 'listItem' && typeof node.checked === 'boolean') {
+                const offset = node.position?.start.offset;
+                if (offset === undefined) throw new Error('Checklist item has no source position.');
+                const start = body.lastIndexOf('\n', offset - 1) + 1;
+                contexts.set(start, [...headings]);
+            }
+
+            if (node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') {
+                visit(node.children, headings);
+            }
+        }
+    };
+
+    visit(root.children, []);
+    return contexts;
+}
+
 export function markdownTaskItems(body: string): MarkdownTaskItem[] {
     const items: MarkdownTaskItem[] = [];
     const visit = (node: Root | RootContent) => {
@@ -38,15 +84,25 @@ export function splitMarkdownTasks(body: string, selected: MarkdownTaskItem[]) {
         throw new Error('Choose a parent checklist item or its nested items, not both.');
     let remaining = body;
     for (const item of [...ordered].reverse()) remaining = remaining.slice(0, item.start) + remaining.slice(item.end);
-    const moved = ordered
-        .map(({ text }) => {
-            const prefix = /^([ \t]*(?:>[ \t]*)*)/.exec(text)?.[1] ?? '';
-            return text
+    const contexts = taskHeadingContexts(body);
+    const lineEnding = body.includes('\r\n') ? '\r\n' : '\n';
+    const movedParts: string[] = [];
+    let previousContext = '';
+    for (const { start, text } of ordered) {
+        const headings = contexts.get(start) ?? [];
+        const contextKey = headings.map((heading) => heading.start).join(',');
+        if (contextKey !== previousContext) movedParts.push(...headings.map((heading) => heading.markdown));
+        previousContext = contextKey;
+
+        const prefix = /^([ \t]*(?:>[ \t]*)*)/.exec(text)?.[1] ?? '';
+        movedParts.push(
+            text
                 .split('\n')
                 .map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line))
-                .join('\n');
-        })
-        .join('\n');
+                .join('\n')
+        );
+    }
+    const moved = movedParts.join(lineEnding);
     return { remaining, moved };
 }
 

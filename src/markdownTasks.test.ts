@@ -60,6 +60,51 @@ describe('setMarkdownTask', () => {
             expect(result.remaining).toBe('- [ ] First\r\n- [ ] Third');
         });
 
+        it('copies the heading path for selected steps and leaves the source heading', () => {
+            const body = '## Personal\n### Workflows\n- [ ] Keep\n- [x] Move';
+            const items = markdownTaskItems(body);
+            const result = splitMarkdownTasks(body, [items[1]]);
+            expect(result.moved).toBe('## Personal\n### Workflows\n- [x] Move');
+            expect(result.remaining).toBe('## Personal\n### Workflows\n- [ ] Keep\n');
+        });
+
+        it('writes one heading for selected steps in the same section', () => {
+            const body = '## Personal\n- [ ] First\n- [ ] Second';
+            const result = splitMarkdownTasks(body, markdownTaskItems(body));
+            expect(result.moved.match(/^## Personal$/gm)).toHaveLength(1);
+            expect(result.moved).toContain('- [ ] First');
+            expect(result.moved).toContain('- [ ] Second');
+            expect(result.remaining).toBe('## Personal\n');
+        });
+
+        it('keeps separate sections with duplicate titles distinct', () => {
+            const body = '## Steps\n- [ ] First\n## Steps\n- [ ] Second';
+            const result = splitMarkdownTasks(body, markdownTaskItems(body));
+            expect(result.moved.match(/^## Steps$/gm)).toHaveLength(2);
+            expect(result.moved.indexOf('- [ ] First')).toBeLessThan(result.moved.indexOf('- [ ] Second'));
+        });
+
+        it('ignores heading-like text inside a code fence', () => {
+            const body = '```\n## Example\n```\n## Actual\n- [ ] Move';
+            const result = splitMarkdownTasks(body, markdownTaskItems(body));
+            expect(result.moved).toBe('## Actual\n- [ ] Move');
+        });
+
+        it('normalizes setext and quoted headings when moving steps', () => {
+            const setext = 'Phase\n-----\n- [ ] Move';
+            expect(splitMarkdownTasks(setext, markdownTaskItems(setext)).moved).toBe('## Phase\n- [ ] Move');
+
+            const quoted = '> ## Quoted\n> - [ ] Move';
+            expect(splitMarkdownTasks(quoted, markdownTaskItems(quoted)).moved).toBe('## Quoted\n- [ ] Move');
+        });
+
+        it('keeps headings inside a selected step without duplicating them', () => {
+            const body = '## Plan\n- [ ] Parent\n  ### Detail\n  - [ ] Child';
+            const items = markdownTaskItems(body);
+            const moved = splitMarkdownTasks(body, [items[0]]).moved;
+            expect(moved.match(/^\s*### Detail$/gm)).toHaveLength(1);
+        });
+
         it('rejects selecting both a parent and its nested step', () => {
             const body = '- [ ] Parent\n  - [x] Child';
             expect(() => splitMarkdownTasks(body, markdownTaskItems(body))).toThrow();
